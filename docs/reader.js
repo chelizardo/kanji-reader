@@ -124,6 +124,19 @@ function imageSource(blobs) {
   };
 }
 
+// Small cover picture (first page) for the Library, as a JPEG about 240 px wide.
+export async function makeThumb(rec) {
+  const W = 240;
+  const s = rec.kind === 'cbz' ? imageSource((await unzipImages(rec.blob)).slice(0, 1))
+    : rec.kind === 'images' ? imageSource(rec.blobs.slice(0, 1)) : await pdfSource(rec.blob);
+  try {
+    const { w } = await s.size(0);
+    const full = document.createElement('canvas');
+    await s.render(0, full, W / w);
+    return await new Promise(r => full.toBlob(r, 'image/jpeg', 0.8));
+  } finally { s.destroy(); }
+}
+
 export async function open(rec, tapHandler) {
   close();
   book = rec; onTap = tapHandler;

@@ -4,7 +4,7 @@ import * as reader from './reader.js';
 import * as practice from './practice.js';
 import { tadokuLevel } from './tadoku.js';
 
-export const BUILD = 13;
+export const BUILD = 14;
 const $ = id => document.getElementById(id);
 $('buildNo').textContent = $('buildNoLib').textContent = BUILD;
 
@@ -69,7 +69,7 @@ async function addFiles(e) {
     if (recs.length > 1) say(`Adding ${++i} of ${recs.length}…`);
     Object.assign(rec, { page: 1, added: Date.now(), counts: null });
     const old = await books.get(rec.id);
-    if (old) Object.assign(rec, { page: old.page, counts: old.counts, added: old.added, opened: old.opened, text: old.text, ocr: old.ocr, textPages: old.textPages, textMode: old.textMode, level: old.level });
+    if (old) Object.assign(rec, { page: old.page, counts: old.counts, added: old.added, opened: old.opened, text: old.text, ocr: old.ocr, textPages: old.textPages, textMode: old.textMode, level: old.level, thumb: old.thumb });
     try { await books.put(rec); }
     catch (err) { say(`Phone storage is full — added ${i - 1} of ${recs.length} books.`, 6000); renderLibrary(); return; }
   }
@@ -105,15 +105,18 @@ export function levelOf(name, path = '', manual = null) {
   return { key: 999, label: 'No level' };
 }
 const LEVEL_CHOICES = [['s', 'Start'], ...[0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map(n => [String(n), 'Level ' + n]), ...[5, 4, 3, 2, 1].map(n => ['n' + n, 'N' + n]), ['none', 'No level']];
+let thumbURLs = [];
 async function renderLibrary() {
   const natural = (a, b) => a.localeCompare(b, undefined, { numeric: true });
   const all = (await books.all()).map(b => ({ b, lv: levelOf(b.name, b.path, b.level) }))
     .sort((x, y) => x.lv.key - y.lv.key || natural(x.b.name, y.b.name));
   $('libEmpty').hidden = all.length > 0;
   const ul = $('bookList'); ul.innerHTML = '';
+  thumbURLs.forEach(u => URL.revokeObjectURL(u)); thumbURLs = [];
   S.libClosed ||= {};
   const sizes = {}; all.forEach(x => (sizes[x.lv.label] = (sizes[x.lv.label] || 0) + 1));
-  let group = null;
+  let group = null, grid = null;
+  const missing = [];
   for (const { b, lv } of all) {
     if (lv.label !== group) {
       group = lv.label;
@@ -123,26 +126,51 @@ async function renderLibrary() {
       h.querySelector('.grow').textContent = group;
       h.onclick = () => { S.libClosed[g] = !S.libClosed[g]; save(); renderLibrary(); };
       ul.appendChild(h);
+      grid = document.createElement('li'); grid.className = 'covers';
+      if (!closed) ul.appendChild(grid);
     }
     if (S.libClosed[group]) continue;
-    const li = document.createElement('li');
+    const card = document.createElement('div'); card.className = 'card';
     const n = b.counts ? Object.keys(b.counts).length : null;
     const fl = b.counts ? Object.keys(b.counts).filter(isFlagged).length : 0;
-    li.innerHTML = `<div class="grow"><div class="name"></div><div class="sub">${n === null ? 'Not opened yet' : `${n} kanji · ${fl} flagged · page ${b.page}`}</div></div><select class="lvlPick" title="Level"></select><button class="btn danger">✕</button>`;
-    li.querySelector('.name').textContent = b.name;
-    li.querySelector('.grow').onclick = () => openBook(b);
-    const pick = li.querySelector('.lvlPick');
+    card.innerHTML = `<div class="cover"><span class="ph"></span></div><div class="name"></div><div class="sub">${n === null ? 'Not opened' : `p.${b.page} · ${fl} flagged`}</div><div class="row"><select class="lvlPick" title="Level"></select><button class="btn danger" title="Remove">✕</button></div>`;
+    card.querySelector('.name').textContent = b.name;
+    card.querySelector('.ph').textContent = b.name;
+    const cover = card.querySelector('.cover');
+    if (b.thumb instanceof Blob) setCover(cover, b.thumb);
+    else if (!b.thumbFail) missing.push({ b, cover });
+    cover.onclick = card.querySelector('.name').onclick = () => openBook(b);
+    const pick = card.querySelector('.lvlPick');
     pick.innerHTML = '<option value="">Lv: auto</option>' + LEVEL_CHOICES.map(([v, l]) => `<option value="${v}">${l}</option>`).join('');
     pick.value = b.level ?? '';
-    pick.onclick = ev => ev.stopPropagation();
     pick.onchange = async () => { if (pick.value) b.level = pick.value; else delete b.level; await books.put(b); renderLibrary(); };
-    li.querySelector('.danger').onclick = async ev => {
-      ev.stopPropagation();
+    card.querySelector('.danger').onclick = async () => {
       if (!confirm(`Remove "${b.name}" from this phone? Your flagged kanji are kept.`)) return;
       if (reader.current()?.id === b.id) reader.close();
       await books.del(b.id); renderLibrary();
     };
-    ul.appendChild(li);
+    grid.appendChild(card);
+  }
+  makeThumbs(missing);
+}
+function setCover(cover, blob) {
+  const u = URL.createObjectURL(blob); thumbURLs.push(u);
+  cover.innerHTML = ''; const img = new Image(); img.src = u; img.alt = ''; cover.appendChild(img);
+}
+// Draw missing covers one at a time, in the background, and save them with the book.
+let thumbRun = null;
+async function makeThumbs(list) {
+  const my = thumbRun = {};
+  for (const { b, cover } of list) {
+    if (thumbRun !== my) return;   // library was redrawn; the new pass takes over
+    let blob = null;
+    try { blob = await reader.makeThumb(b); } catch (err) { console.warn('cover', b.name, err); }
+    const fresh = await books.get(b.id);
+    if (!fresh) continue;
+    if (blob) { fresh.thumb = b.thumb = blob; setCover(cover, blob); }
+    else fresh.thumbFail = b.thumbFail = true;
+    if (reader.current()?.id === b.id) Object.assign(reader.current(), { thumb: fresh.thumb, thumbFail: fresh.thumbFail });
+    await books.put(fresh);
   }
 }
 
