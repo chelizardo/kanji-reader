@@ -195,3 +195,6 @@ h2.sec { font-size: 13px; text-transform: uppercase; letter-spacing: .06em; colo
 .book-card .b-restart { margin-top: 8px; }
 .ctx.story { font-size: 19px; line-height: 1.7; text-align: left; }
 .ctx .prev { color: var(--muted); font-size: 15px; margin-bottom: 4px; }
+
+.switch { display: flex; align-items: center; gap: 10px; background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; font-size: 15px; }
+.switch input { width: 22px; height: 22px; accent-color: var(--accent); }

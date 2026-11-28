@@ -3,7 +3,7 @@ import { loadDict, loadStrokes, loadWords, wordsFor, info, metaLine, readingLine
 import * as reader from './reader.js';
 import * as practice from './practice.js';
 
-export const BUILD = 3;
+export const BUILD = 4;
 const $ = id => document.getElementById(id);
 $('buildNo').textContent = BUILD;
 
@@ -189,6 +189,8 @@ function renderStudy() {
   $('sInfo').textContent = total ? `${total} flagged kanji in total.` : 'Flag kanji while you read, then practise them here.';
   renderStoryBooks();
 }
+$('sNoTrace').checked = !!S.noTrace;
+$('sNoTrace').onchange = e => { S.noTrace = e.target.checked; save(); };
 $('sStart').onclick = () => startSession(dueList(), 'due');
 $('sAll').onclick = () => startSession(Object.keys(S.flags).sort(() => Math.random() - 0.5), 'all');
 
@@ -284,7 +286,7 @@ function nextCard(first) {
     return endSession(`Session done — ${session.items.length} kanji practised.`);
   }
   const f = S.flags[session.items[session.pos].ch];
-  session.mode = !f || f.reps === 0 || f.box === 0 ? 'trace' : 'recall';
+  session.mode = !S.noTrace && (!f || f.reps === 0 || f.box === 0) ? 'trace' : 'recall';
   runCard();
 }
 function runCard() {
