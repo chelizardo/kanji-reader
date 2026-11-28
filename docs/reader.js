@@ -134,6 +134,8 @@ export async function open(rec, tapHandler) {
   book.ocr ||= {};
   pageData = new Array(src.n);
   await layoutPages();
+  // view is per book: every book opens on its pictures unless Text view was chosen for that book
+  S.textMode = !!rec.textMode;
   if (S.textMode) await showText(); else showPages();
   const start = Math.min(rec.page || 1, src.n);
   requestAnimationFrame(() => scrollToPage(start));
@@ -470,7 +472,8 @@ async function showText(progress) {
   if (!textEl.childElementCount) {
     let html = '';
     for (let i = 0; i < src.n; i++) {
-      const d = await extract(i);
+      // picture pages have no built-in text: don't decode every picture (a big comic ran the phone out of memory)
+      const d = src.images ? { lines: [] } : await extract(i);
       progress?.(i + 1, src.n);
       html += `<div class="pg">Page ${i + 1}</div>`;
       // join wrapped lines; break paragraphs after sentence-ending lines
@@ -502,7 +505,8 @@ textEl.addEventListener('click', e => {
 export async function toggleMode() {
   if (!src) return;
   const p = currentPage();
-  S.textMode = !S.textMode; save();
+  S.textMode = book.textMode = !S.textMode; save();   // remembered per book
+  onBookChange?.(book);
   if (S.textMode) await showText(); else showPages();
   requestAnimationFrame(() => scrollToPage(p));
 }

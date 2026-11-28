@@ -3,7 +3,7 @@ import { loadDict, loadStrokes, loadWords, wordsFor, info, metaLine, readingLine
 import * as reader from './reader.js';
 import * as practice from './practice.js';
 
-export const BUILD = 8;
+export const BUILD = 9;
 const $ = id => document.getElementById(id);
 $('buildNo').textContent = BUILD;
 
@@ -68,7 +68,7 @@ async function addFiles(e) {
     if (recs.length > 1) say(`Adding ${++i} of ${recs.length}…`);
     Object.assign(rec, { page: 1, added: Date.now(), counts: null });
     const old = await books.get(rec.id);
-    if (old) Object.assign(rec, { page: old.page, counts: old.counts, added: old.added, opened: old.opened, text: old.text, ocr: old.ocr, textPages: old.textPages });
+    if (old) Object.assign(rec, { page: old.page, counts: old.counts, added: old.added, opened: old.opened, text: old.text, ocr: old.ocr, textPages: old.textPages, textMode: old.textMode });
     try { await books.put(rec); }
     catch (err) { say(`Phone storage is full — added ${i - 1} of ${recs.length} books.`, 6000); renderLibrary(); return; }
   }
