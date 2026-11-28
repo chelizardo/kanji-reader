@@ -5,7 +5,7 @@ tapping kanji to look them up, flagging them, and learning them by drawing.
 
 ## Current state
 - **Build 1** (2026-11-27). Build number lives in `docs/app.js` (`BUILD`) and `docs/sw.js` (`VERSION`) — bump both every build, or phones keep the old cached app.
-- Hosting: GitHub Pages from `docs/` on `main`. Repo not yet created on GitHub at build 1.
+- Hosting: GitHub Pages from `docs/` on `main` — repo github.com/chelizardo/kanji-reader, live at https://chelizardo.github.io/kanji-reader/ . Ship = commit + push.
 
 ## Layout
 - `docs/` — the app (plain HTML/JS, no build step). `reader.js` PDF + tap, `practice.js` drawing check, `store.js` flags/SRS, `kanji.js` data.
