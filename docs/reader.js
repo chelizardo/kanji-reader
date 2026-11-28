@@ -85,12 +85,14 @@ async function extract(i) {
 // Count every kanji in the book (runs once per book, result saved on the record)
 export async function index(progress) {
   const counts = {};
+  let text = '';   // whole book, no furigana — used to find which words appear in it
   for (let i = 0; i < doc.numPages; i++) {
     const d = await extract(i);
     for (const ch of d.str) if (isKanji(ch)) counts[ch] = (counts[ch] || 0) + 1;
+    text += d.str.replace(/\n/g, '') + '\n';
     progress?.(i + 1, doc.numPages);
   }
-  return counts;
+  return { counts, text };
 }
 
 function contextAt(str, at) {

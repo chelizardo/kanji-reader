@@ -1,9 +1,9 @@
 // Offline cache. Bump VERSION with every build so phones pick up the new app.
-const VERSION = 'kr-build-1';
+const VERSION = 'kr-build-2';
 const SHELL = [
   './', 'index.html', 'style.css', 'app.js', 'store.js', 'kanji.js', 'reader.js', 'practice.js',
   'manifest.webmanifest', 'icons/icon-192.png', 'icons/icon-512.png',
-  'data/kanji.json', 'data/strokes.json',
+  'data/kanji.json', 'data/strokes.json', 'data/words.json',
   'lib/pdfjs/pdf.min.mjs', 'lib/pdfjs/pdf.worker.min.mjs',
 ];
 self.addEventListener('install', e => {

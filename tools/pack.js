@@ -43,3 +43,23 @@ console.log('stroke entries', Object.keys(strokes).length, sz('strokes.json'));
 console.log('sample 読', JSON.stringify(kanji['読']), (strokes['読'] || []).length, 'strokes');
 console.log('stroke count mismatches (dic vs vg):',
   Object.keys(strokes).filter(k => kanji[k][3] && kanji[k][3] !== strokes[k].length).length);
+
+// ---- JMdict common words (jmdict-simplified, English) ----
+// words.json: [[written form, reading, definition, usuallyKana(0/1)], ...] for words containing kanji
+const jmFile = fs.readdirSync(raw).find(f => /^jmdict-eng-common.*\.json$/.test(f));
+if (jmFile) {
+  const jm = JSON.parse(fs.readFileSync(path.join(raw, jmFile), 'utf8'));
+  const words = [];
+  for (const w of jm.words) {
+    const k = w.kanji.find(x => x.common) || w.kanji[0];
+    if (!k || ![...k.text].some(ch => kanji[ch])) continue;
+    const kana = w.kana.find(x => x.common && (x.appliesToKanji.includes('*') || x.appliesToKanji.includes(k.text))) || w.kana[0];
+    const senses = w.sense.filter(s => s.appliesToKanji.includes('*') || s.appliesToKanji.includes(k.text)).slice(0, 3);
+    const def = senses.map(s => s.gloss.slice(0, 3).map(g => g.text).join(', ')).join('; ');
+    if (!def) continue;
+    words.push([k.text, kana ? kana.text : '', def, senses[0] && senses[0].misc.includes('uk') ? 1 : 0]);
+  }
+  fs.writeFileSync(path.join(out, 'words.json'), JSON.stringify(words));
+  console.log('words', words.length, sz('words.json'));
+  console.log('sample', JSON.stringify(words.filter(w => w[0].includes('町')).slice(0, 4)));
+}

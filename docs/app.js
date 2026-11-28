@@ -1,9 +1,9 @@
 import { books, S, save, isFlagged, toggleFlag, dueList, isDue, review } from './store.js';
-import { loadDict, loadStrokes, info, metaLine, readingLine, strokePaths, easeKey } from './kanji.js';
+import { loadDict, loadStrokes, loadWords, wordsFor, info, metaLine, readingLine, strokePaths, easeKey } from './kanji.js';
 import * as reader from './reader.js';
 import * as practice from './practice.js';
 
-export const BUILD = 1;
+export const BUILD = 2;
 const $ = id => document.getElementById(id);
 $('buildNo').textContent = BUILD;
 
@@ -72,8 +72,8 @@ async function openBook(rec) {
   finally { opening = false; }
   rec.opened = Date.now(); S.lastBook = rec.id; save();
   books.put(rec);
-  if (!rec.counts) {
-    rec.counts = await reader.index((i, n) => say(`Finding kanji… page ${i} of ${n}`));
+  if (!rec.counts || rec.text == null) {
+    Object.assign(rec, await reader.index((i, n) => say(`Finding kanji… page ${i} of ${n}`)));
     books.put(rec);
     const n = Object.keys(rec.counts).length;
     say(n ? `${n} different kanji in this book. Tap any of them.` : 'No text found — this PDF may be scanned pages.', 4000);
@@ -153,11 +153,29 @@ async function openDetail(ch, ctx) {
   setFlagBtn($('dFlag'), ch);
   show('detail');
   $('title').textContent = ch + ' — ' + (i.meanings[0] || '');
+  $('dWords').innerHTML = '<p class="hint">Loading words…</p>'; $('dMoreWords').hidden = true;
+  await loadWords();
+  if (detCh === ch) renderWords(ch, WORDS_SHOWN);
   await loadStrokes();
   if (detCh === ch) practice.animateInto($('dSvg'), strokePaths(ch));
   $('dPractice').disabled = !strokePaths(ch);
 }
-$('dReplay').onclick = () => practice.animateInto($('dSvg'), strokePaths(detCh));
+const WORDS_SHOWN = 8;
+function renderWords(ch, limit) {
+  const all = wordsFor(ch, reader.current()?.text || '');
+  const e = s => s.replace(/[&<>]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]));
+  $('dWords').innerHTML = all.length ? all.slice(0, limit).map(w => `
+    <div class="word">
+      <div class="w-top"><span class="w-jp">${e(w.word).split(ch).join(`<b>${ch}</b>`)}</span>
+        <span class="w-read">${e(w.reading)}</span>${w.inBook ? `<span class="w-book">in this book ×${w.inBook}</span>` : ''}</div>
+      <div class="w-def">${e(w.def)}</div>
+    </div>`).join('') : '<p class="hint">No common words found for this kanji.</p>';
+  const more = all.length - limit;
+  $('dMoreWords').hidden = more <= 0;
+  $('dMoreWords').textContent = `Show ${Math.min(more, 20)} more words`;
+  $('dMoreWords').onclick = () => renderWords(ch, limit + 20);
+}
+$('dReplay').onclick =() => practice.animateInto($('dSvg'), strokePaths(detCh));
 $('dFlag').onclick = () => { toggleFlag(detCh, $('dCtx').textContent, reader.current()?.name); setFlagBtn($('dFlag'), detCh); reader.refreshMarks(); };
 $('dPractice').onclick = () => startSession([detCh], 'one');
 

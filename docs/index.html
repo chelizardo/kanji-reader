@@ -59,7 +59,7 @@
     <div class="detail-head">
       <div id="dChar" class="d-char"></div>
       <div>
-        <div id="dMeaning" class="d-meaning"></div>
+        <div id="dMeaning" class="d-big-meaning"></div>
         <div id="dMeta" class="d-meta"></div>
       </div>
     </div>
@@ -68,6 +68,10 @@
       <div><span class="tag">kun</span> <span id="dKun"></span></div>
     </div>
     <div id="dCtx" class="ctx"></div>
+    <h2 class="sec">Words</h2>
+    <div id="dWords"></div>
+    <button id="dMoreWords" class="pill" hidden></button>
+    <h2 class="sec">Stroke order</h2>
     <div class="stroke-box">
       <svg id="dSvg" viewBox="0 0 109 109"></svg>
       <button id="dReplay" class="pill">▶ Stroke order</button>
@@ -89,7 +93,7 @@
     <p class="hint" id="sInfo"></p>
     <div class="settings">
       <a href="#" id="exportAnki">Export flagged kanji for Anki</a>
-      <div class="credits">Build <span id="buildNo"></span> · Kanji data: <a href="https://www.edrdg.org/wiki/index.php/KANJIDIC_Project" target="_blank" rel="noopener">KANJIDIC2</a> (EDRDG, CC BY-SA 4.0) and <a href="https://kanjivg.tagaini.net" target="_blank" rel="noopener">KanjiVG</a> (Ulrich Apel, CC BY-SA 3.0). PDF rendering: pdf.js (Apache 2.0).</div>
+      <div class="credits">Build <span id="buildNo"></span> · Kanji data: <a href="https://www.edrdg.org/wiki/index.php/KANJIDIC_Project" target="_blank" rel="noopener">KANJIDIC2</a> (EDRDG, CC BY-SA 4.0) and <a href="https://kanjivg.tagaini.net" target="_blank" rel="noopener">KanjiVG</a> (Ulrich Apel, CC BY-SA 3.0). Words: <a href="https://www.edrdg.org/jmdict/j_jmdict.html" target="_blank" rel="noopener">JMdict</a> (EDRDG, CC BY-SA 4.0) via jmdict-simplified. PDF rendering: pdf.js (Apache 2.0).</div>
     </div>
   </section>
 

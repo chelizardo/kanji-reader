@@ -4,12 +4,12 @@ Phone app (Android, installed from Chrome as a home-screen web app) for reading 
 tapping kanji to look them up, flagging them, and learning them by drawing.
 
 ## Current state
-- **Build 1** (2026-11-27). Build number lives in `docs/app.js` (`BUILD`) and `docs/sw.js` (`VERSION`) — bump both every build, or phones keep the old cached app.
+- **Build 2** (2026-11-27): kanji pages show big English meaning + Words list (JMdict common, words in the open book first). Build number lives in `docs/app.js` (`BUILD`) and `docs/sw.js` (`VERSION`) — bump both every build, or phones keep the old cached app.
 - Hosting: GitHub Pages from `docs/` on `main` — repo github.com/chelizardo/kanji-reader, live at https://chelizardo.github.io/kanji-reader/ . Ship = commit + push.
 
 ## Layout
 - `docs/` — the app (plain HTML/JS, no build step). `reader.js` PDF + tap, `practice.js` drawing check, `store.js` flags/SRS, `kanji.js` data.
-- `docs/data/` — packed by `node tools/pack.js _data_raw docs/data` from KANJIDIC2 + KanjiVG (r20260714).
+- `docs/data/` — packed by `node tools/pack.js _data_raw docs/data` from KANJIDIC2 + KanjiVG (r20260714) + jmdict-eng-common 3.6.2 (words.json).
 - `tools/serve.js` — local test server on :8765 (`node tools/serve.js`); `/_test/` serves `_test/` (git-ignored; holds Che's Kaeru reader PDF for testing — never commit or publish it).
 
 ## Rulings / defaults
@@ -21,3 +21,4 @@ tapping kanji to look them up, flagging them, and learning them by drawing.
 ## Known gaps
 - Vertical-text PDFs: tap boxes are a guess, untested.
 - Text view: map/label pages can leak stray furigana.
+- "In this book" word counts for verbs match the kanji stem + any hiragana, so words sharing a stem (行く / 行う / 行い) all get the same count.
