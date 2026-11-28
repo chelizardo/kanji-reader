@@ -1,5 +1,5 @@
 // Offline cache. Bump VERSION with every build so phones pick up the new app.
-const VERSION = 'kr-build-2';
+const VERSION = 'kr-build-3';
 const SHELL = [
   './', 'index.html', 'style.css', 'app.js', 'store.js', 'kanji.js', 'reader.js', 'practice.js',
   'manifest.webmanifest', 'icons/icon-192.png', 'icons/icon-512.png',

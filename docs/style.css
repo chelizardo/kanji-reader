@@ -186,3 +186,12 @@ h2.sec { font-size: 13px; text-transform: uppercase; letter-spacing: .06em; colo
 .w-def { font-size: 15px; margin-top: 2px; }
 #dMoreWords { display: block; margin: 4px auto 0; }
 .stroke-box { margin-top: 0; }
+
+/* Practice by story */
+.book-card { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; margin-bottom: 10px; }
+.book-card .name { font-weight: 600; }
+.book-card .sub { color: var(--muted); font-size: 13px; }
+.book-card .row { margin-top: 10px; }
+.book-card .b-restart { margin-top: 8px; }
+.ctx.story { font-size: 19px; line-height: 1.7; text-align: left; }
+.ctx .prev { color: var(--muted); font-size: 15px; margin-bottom: 4px; }

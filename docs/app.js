@@ -3,7 +3,7 @@ import { loadDict, loadStrokes, loadWords, wordsFor, info, metaLine, readingLine
 import * as reader from './reader.js';
 import * as practice from './practice.js';
 
-export const BUILD = 2;
+export const BUILD = 3;
 const $ = id => document.getElementById(id);
 $('buildNo').textContent = BUILD;
 
@@ -187,39 +187,117 @@ function renderStudy() {
   $('sStart').disabled = !due.length;
   $('sAll').disabled = !total;
   $('sInfo').textContent = total ? `${total} flagged kanji in total.` : 'Flag kanji while you read, then practise them here.';
+  renderStoryBooks();
 }
 $('sStart').onclick = () => startSession(dueList(), 'due');
 $('sAll').onclick = () => startSession(Object.keys(S.flags).sort(() => Math.random() - 0.5), 'all');
 
-let session = null; // { queue, pos, kind }
-async function startSession(queue, kind) {
+// ---------- practice by story ----------
+S.storyScope ||= 'flagged';
+S.storyPos ||= {};
+document.querySelectorAll('[data-scope]').forEach(b => (b.onclick = () => { S.storyScope = b.dataset.scope; save(); renderStoryBooks(); }));
+
+// Sentences of the book, in reading order
+// (drops English-heavy bits like a reader's "how to read" page, and cuts very long runs down to the part around the kanji later)
+function sentences(text) {
+  return (text.match(/[^。！？!?\n]*(?:[。！？!?]+[」』）)]*|\n|$)/g) || []).map(s => s.trim())
+    .filter(s => s && (s.match(/[A-Za-z]/g) || []).length <= s.length * 0.2);
+}
+function around(s, ch, n) {
+  if (s.length <= n * 2) return s;
+  const i = Math.max(0, s.indexOf(ch));
+  const a = Math.max(0, i - n), b = Math.min(s.length, i + n);
+  return (a > 0 ? '…' : '') + s.slice(a, b) + (b < s.length ? '…' : '');
+}
+const tail = (s, n) => (s.length > n ? '…' + s.slice(-n) : s);
+// One card per sentence that has a kanji to practise; blanks one kanji per sentence.
+function storyItems(rec, scope) {
+  const out = [], used = {};
+  const ss = sentences(rec.text || '');
+  ss.forEach((s, k) => {
+    const ks = [...new Set([...s].filter(c => info(c) && strokePaths(c)))];
+    const pool = scope === 'flagged' ? ks.filter(isFlagged) : ks;
+    if (!pool.length) return;
+    // prefer flagged kanji, then whichever has come up least so far (keeps it varied)
+    pool.sort((a, b) => isFlagged(b) - isFlagged(a) || (used[a] || 0) - (used[b] || 0));
+    const ch = pool[0];
+    used[ch] = (used[ch] || 0) + 1;
+    out.push({ ch, ctx: around(s, ch, 35), prev: tail(ss[k - 1] || '', 40) });
+  });
+  return out;
+}
+function drillItems(rec, scope) {
+  const counts = rec.counts || {};
+  return Object.keys(counts).filter(c => scope === 'all' || isFlagged(c)).sort((a, b) => counts[b] - counts[a])
+    .map(ch => ({ ch, ctx: S.flags[ch]?.ctx || '' }));
+}
+async function renderStoryBooks() {
+  const scope = S.storyScope;
+  document.querySelectorAll('[data-scope]').forEach(b => b.classList.toggle('on', b.dataset.scope === scope));
   await loadStrokes();
-  queue = queue.filter(strokePaths);
-  if (!queue.length) { say('No stroke data for these kanji.', 3000); return; }
-  session = { queue, pos: 0, kind };
+  const all = (await books.all()).sort((a, b) => (b.opened || b.added) - (a.opened || a.added));
+  const box = $('sBooks'); box.innerHTML = '';
+  if (!all.length) { box.innerHTML = '<p class="hint">Open a book in the Library first.</p>'; return; }
+  for (const rec of all) {
+    const el = document.createElement('div'); el.className = 'book-card';
+    const name = document.createElement('div'); name.className = 'name'; name.textContent = rec.name;
+    el.appendChild(name);
+    if (rec.text == null) {
+      el.insertAdjacentHTML('beforeend', '<div class="sub">Open this book once in the reader to practise it.</div>');
+      box.appendChild(el); continue;
+    }
+    const drill = drillItems(rec, scope), story = storyItems(rec, scope);
+    const key = rec.id + '|' + scope, pos = S.storyPos[key] || 0;
+    el.insertAdjacentHTML('beforeend', `<div class="sub">${drill.length} kanji · ${story.length} sentences to fill in</div>
+      <div class="row"><button class="btn b-drill">Drill kanji</button>
+      <button class="btn primary b-story">${pos > 0 && pos < story.length ? `Continue story (${pos + 1}/${story.length})` : 'Fill in the story'}</button></div>
+      ${pos > 0 && pos < story.length ? '<button class="pill b-restart">Start story from the beginning</button>' : ''}`);
+    el.querySelector('.b-drill').disabled = !drill.length;
+    el.querySelector('.b-story').disabled = !story.length;
+    el.querySelector('.b-drill').onclick = () => startSession(drill, 'drill');
+    el.querySelector('.b-story').onclick = () => startSession(story, 'story', { key, pos: pos < story.length ? pos : 0, name: rec.name });
+    const rs = el.querySelector('.b-restart');
+    if (rs) rs.onclick = () => { S.storyPos[key] = 0; save(); renderStoryBooks(); };
+    box.appendChild(el);
+  }
+}
+
+// ---------- practice session ----------
+let session = null; // { items: [{ch, ctx, prev}], pos, kind, key }
+async function startSession(items, kind, opts = {}) {
+  await loadStrokes();
+  items = items.map(x => (typeof x === 'string' ? { ch: x, ctx: S.flags[x]?.ctx || '' } : x)).filter(x => strokePaths(x.ch));
+  if (!items.length) { say('No kanji to practise here.', 3000); return; }
+  session = { items, pos: opts.pos || 0, kind, key: opts.key, name: opts.name };
   show('practice');
   nextCard(true);
 }
+function endSession(msg) {
+  say(msg, 3000);
+  stack.pop(); show(stack[stack.length - 1] || 'study', false);
+}
 function nextCard(first) {
   if (!first) session.pos++;
-  if (session.pos >= session.queue.length) {
-    say(`Session done — ${session.queue.length} kanji practised.`, 3000);
-    stack.pop(); show(stack[stack.length - 1] || 'study', false);
-    return;
+  if (session.kind === 'story') { S.storyPos[session.key] = session.pos; save(); }
+  if (session.pos >= session.items.length) {
+    if (session.kind === 'story') { S.storyPos[session.key] = 0; save(); return endSession(`You finished "${session.name}"!`); }
+    return endSession(`Session done — ${session.items.length} kanji practised.`);
   }
-  const ch = session.queue[session.pos];
-  const f = S.flags[ch];
+  const f = S.flags[session.items[session.pos].ch];
   session.mode = !f || f.reps === 0 || f.box === 0 ? 'trace' : 'recall';
   runCard();
 }
 function runCard() {
-  const ch = session.queue[session.pos], i = info(ch), mode = session.mode;
-  $('pProgress').textContent = `${session.pos + 1} of ${session.queue.length}`;
+  const it = session.items[session.pos], ch = it.ch, i = info(ch), mode = session.mode, story = session.kind === 'story';
+  $('pProgress').textContent = story ? `${session.name} · sentence ${session.pos + 1} of ${session.items.length}` : `${session.pos + 1} of ${session.items.length}`;
   $('pMeaning').textContent = i.meanings.slice(0, 3).join(', ');
   $('pReading').textContent = readingLine(i);
-  $('pCtx').innerHTML = ctxHtml(S.flags[ch]?.ctx, ch, mode === 'recall');
+  const e = s => s.replace(/[&<>]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]));
+  $('pCtx').innerHTML = (story && it.prev ? `<div class="prev">${e(it.prev)}</div>` : '') + ctxHtml(it.ctx, ch, mode === 'recall' || story);
+  $('pCtx').classList.toggle('story', story);
   $('pMode').textContent = mode === 'trace' ? `Trace  ${ch}` : 'From memory';
-  $('pNext').textContent = mode === 'trace' ? 'Now from memory ›' : 'Next ›';
+  // in a story, a new kanji is traced once and the story moves on; elsewhere, trace is followed by a from-memory pass
+  $('pNext').textContent = story ? 'Next sentence ›' : mode === 'trace' ? 'Now from memory ›' : 'Next ›';
   practice.start(strokePaths(ch), mode, res => {
     if (res.mode === 'recall' && S.flags[ch]) review(ch, res.mistakes, res.usedHelp);
   });
@@ -229,7 +307,7 @@ $('pReveal').onclick = () => practice.reveal();
 $('pRestart').onclick = () => practice.restart();
 $('pAgain').onclick = () => runCard();
 $('pNext').onclick = () => {
-  if (session.mode === 'trace') { session.mode = 'recall'; runCard(); }
+  if (session.mode === 'trace' && session.kind !== 'story') { session.mode = 'recall'; runCard(); }
   else nextCard();
 };
 
