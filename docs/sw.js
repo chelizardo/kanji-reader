@@ -1,5 +1,5 @@
 // Offline cache. Bump VERSION with every build so phones pick up the new app.
-const VERSION = 'kr-build-10';
+const VERSION = 'kr-build-11';
 // Small files: cached before the app counts as installed (keeps first install fast).
 const SHELL = [
   './', 'index.html', 'style.css', 'app.js', 'store.js', 'kanji.js', 'reader.js', 'practice.js', 'ocr.js',
@@ -11,7 +11,8 @@ const BIG = [
   'lib/pdfjs/pdf.min.mjs', 'lib/pdfjs/pdf.worker.min.mjs',
 ];
 self.addEventListener('install', e => {
-  e.waitUntil(caches.open(VERSION).then(c => c.addAll(SHELL)).then(() => self.skipWaiting()));
+  // cache: 'reload' = straight from the site, never the browser's own short-term copy (which could be the old build)
+  e.waitUntil(caches.open(VERSION).then(c => c.addAll(SHELL.map(u => new Request(u, { cache: 'reload' })))).then(() => self.skipWaiting()));
 });
 self.addEventListener('activate', e => {
   e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k !== VERSION).map(k => caches.delete(k))))

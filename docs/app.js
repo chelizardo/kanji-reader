@@ -3,9 +3,9 @@ import { loadDict, loadStrokes, loadWords, wordsFor, info, metaLine, readingLine
 import * as reader from './reader.js';
 import * as practice from './practice.js';
 
-export const BUILD = 10;
+export const BUILD = 11;
 const $ = id => document.getElementById(id);
-$('buildNo').textContent = BUILD;
+$('buildNo').textContent = $('buildNoLib').textContent = BUILD;
 
 // ---------- navigation ----------
 const TITLES = { library: 'Kanji Reader', reader: 'Reading', kanji: 'Kanji', detail: 'Kanji', study: 'Study', practice: 'Practice' };
@@ -412,5 +412,16 @@ $('installBtn').onclick = async () => {
   await loadDict();
   show('library');
   loadStrokes(); // warm up in background
-  if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js');
+  if ('serviceWorker' in navigator && location.protocol === 'https:') {
+    // New build: as soon as the new version takes over, reload once so it shows straight away
+    // (before, phones needed two full restarts to see a new build).
+    const hadOld = !!navigator.serviceWorker.controller;
+    let reloaded = false;
+    navigator.serviceWorker.addEventListener('controllerchange', () => {
+      if (hadOld && !reloaded) { reloaded = true; location.reload(); }
+    });
+    const reg = await navigator.serviceWorker.register('sw.js');
+    // the app usually comes back from the background rather than restarting: check for a new build then too
+    document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') reg.update().catch(() => {}); });
+  }
 })();
