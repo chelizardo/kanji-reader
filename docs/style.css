@@ -198,3 +198,5 @@ h2.sec { font-size: 13px; text-transform: uppercase; letter-spacing: .06em; colo
 
 .switch { display: flex; align-items: center; gap: 10px; background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; font-size: 15px; }
 .switch input { width: 22px; height: 22px; accent-color: var(--accent); }
+
+.pill.install { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); font-weight: 700; }

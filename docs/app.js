@@ -3,7 +3,7 @@ import { loadDict, loadStrokes, loadWords, wordsFor, info, metaLine, readingLine
 import * as reader from './reader.js';
 import * as practice from './practice.js';
 
-export const BUILD = 4;
+export const BUILD = 5;
 const $ = id => document.getElementById(id);
 $('buildNo').textContent = BUILD;
 
@@ -326,6 +326,17 @@ $('exportAnki').onclick = e => {
   a.href = URL.createObjectURL(new Blob(['#separator:tab\n#html:true\n' + rows.join('\n') + '\n'], { type: 'text/plain' }));
   a.download = 'kanji_flagged.txt'; a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+};
+
+// ---------- install button (shown when Chrome says the app can be installed) ----------
+let installEvt = null;
+window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); installEvt = e; $('installBtn').hidden = false; });
+window.addEventListener('appinstalled', () => { installEvt = null; $('installBtn').hidden = true; say('Installed — open it from your home screen.', 4000); });
+$('installBtn').onclick = async () => {
+  if (!installEvt) return;
+  installEvt.prompt();
+  await installEvt.userChoice.catch(() => {});
+  installEvt = null; $('installBtn').hidden = true;
 };
 
 // ---------- boot ----------

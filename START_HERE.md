@@ -4,7 +4,8 @@ Phone app (Android, installed from Chrome as a home-screen web app) for reading 
 tapping kanji to look them up, flagging them, and learning them by drawing.
 
 ## Current state
-- **Build 4** (2026-11-27): Study tab switch "Always draw from memory (skip tracing)" (S.noTrace), applies to every practice mode.
+- **Build 5** (2026-11-27): install fix — service worker caches only the small shell before install, big data in background; manifest has id + separate any/maskable icons; in-app "Install app" button (beforeinstallprompt). Che saw "no app to install" in Chrome on build 4.
+- Build 4: Study tab switch "Always draw from memory (skip tracing)" (S.noTrace), applies to every practice mode.
 - Build 3: Study tab "Practice by story" — per book, Drill kanji (most-used first) or Fill in the story (sentences in order, one kanji blanked each; place saved per book+scope in S.storyPos). Scope toggle Flagged only / All.
 - Build 2: kanji pages show big English meaning + Words list (JMdict common, words in the open book first). Build number lives in `docs/app.js` (`BUILD`) and `docs/sw.js` (`VERSION`) — bump both every build, or phones keep the old cached app.
 - Hosting: GitHub Pages from `docs/` on `main` — repo github.com/chelizardo/kanji-reader, live at https://chelizardo.github.io/kanji-reader/ . Ship = commit + push.
