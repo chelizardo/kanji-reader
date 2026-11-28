@@ -3,7 +3,7 @@ import { loadDict, loadStrokes, loadWords, wordsFor, info, metaLine, readingLine
 import * as reader from './reader.js';
 import * as practice from './practice.js';
 
-export const BUILD = 9;
+export const BUILD = 10;
 const $ = id => document.getElementById(id);
 $('buildNo').textContent = BUILD;
 
@@ -44,7 +44,7 @@ export function groupFiles(files) {
     if (isImg(f)) { const d = dirOf(f); if (!picDirs.has(d)) picDirs.set(d, []); picDirs.get(d).push(f); }
     else if (isBook(f)) {
       const kind = /\.(cbz|zip)$/i.test(f.name) || /zip/.test(f.type) ? 'cbz' : 'pdf';
-      recs.push({ id: f.name + ':' + f.size, kind, name: f.name.replace(/\.(pdf|cbz|zip)$/i, ''), size: f.size, blob: f });
+      recs.push({ id: f.name + ':' + f.size, kind, name: f.name.replace(/\.(pdf|cbz|zip)$/i, ''), size: f.size, blob: f, path: dirOf(f) });
     } else skipped++;
   }
   for (const [dir, imgs] of picDirs) {
@@ -52,7 +52,7 @@ export function groupFiles(files) {
     const size = imgs.reduce((s, x) => s + x.size, 0);
     const base = imgs[0].name.replace(/\.[^.]+$/, '');
     const folder = dir.split('/').pop();
-    recs.push({ id: `img:${dir ? dir + '/' : ''}${imgs[0].name}:${imgs.length}:${size}`, kind: 'images', blobs: imgs, size,
+    recs.push({ id: `img:${dir ? dir + '/' : ''}${imgs[0].name}:${imgs.length}:${size}`, kind: 'images', blobs: imgs, size, path: dir,
       name: folder || (imgs.length > 1 ? `${base} (+${imgs.length - 1} pictures)` : base) });
   }
   recs.sort((a, b) => natural(a.name, b.name));
@@ -79,11 +79,38 @@ async function addFiles(e) {
 }
 $('fileInput').onchange = addFiles;
 $('folderInput').onchange = addFiles;
+// Level from the file name, else from its folders (nearest first): "Level 2", "Lv.2", "L2", "レベル２", "N5".
+// Returns { key, label } — key sorts easy to hard: numbered levels, then N5…N1, then no level.
+export function levelOf(name, path = '') {
+  const half = s => s.replace(/[０-９]/g, d => String.fromCharCode(d.charCodeAt(0) - 0xfee0));
+  for (const s of [name, ...path.split('/').filter(Boolean).reverse()].map(half)) {
+    let m = s.match(/(?:level|lvl?|レベル|ﾚﾍﾞﾙ)[\s._:#-]*(\d{1,2})(?!\d)/i) || s.match(/(?:^|[^a-z0-9])l(\d)(?![0-9])/i);
+    if (m) return { key: +m[1], label: 'Level ' + +m[1] };
+    m = s.match(/(?:^|[^a-z0-9])(?:jlpt[\s_-]*)?n([1-5])(?![0-9a-z])/i);
+    if (m) return { key: 100 + (6 - m[1]), label: 'N' + m[1] };
+  }
+  return { key: 999, label: 'No level' };
+}
 async function renderLibrary() {
-  const all = (await books.all()).sort((a, b) => (b.opened || b.added) - (a.opened || a.added));
+  const natural = (a, b) => a.localeCompare(b, undefined, { numeric: true });
+  const all = (await books.all()).map(b => ({ b, lv: levelOf(b.name, b.path) }))
+    .sort((x, y) => x.lv.key - y.lv.key || natural(x.b.name, y.b.name));
   $('libEmpty').hidden = all.length > 0;
   const ul = $('bookList'); ul.innerHTML = '';
-  for (const b of all) {
+  S.libClosed ||= {};
+  const sizes = {}; all.forEach(x => (sizes[x.lv.label] = (sizes[x.lv.label] || 0) + 1));
+  let group = null;
+  for (const { b, lv } of all) {
+    if (lv.label !== group) {
+      group = lv.label;
+      const h = document.createElement('li'); h.className = 'lvl';
+      const closed = !!S.libClosed[group], g = group;
+      h.innerHTML = `<span class="arrow">${closed ? '▸' : '▾'}</span><span class="grow"></span><span class="sub">${sizes[group]} book${sizes[group] > 1 ? 's' : ''}</span>`;
+      h.querySelector('.grow').textContent = group;
+      h.onclick = () => { S.libClosed[g] = !S.libClosed[g]; save(); renderLibrary(); };
+      ul.appendChild(h);
+    }
+    if (S.libClosed[group]) continue;
     const li = document.createElement('li');
     const n = b.counts ? Object.keys(b.counts).length : null;
     const fl = b.counts ? Object.keys(b.counts).filter(isFlagged).length : 0;

@@ -221,3 +221,7 @@ h2.sec { font-size: 13px; text-transform: uppercase; letter-spacing: .06em; colo
 .ocr-text .k.f { background: var(--flag-bg); box-shadow: inset 0 -2px 0 var(--flag); }
 .ocr-text .k.t { background: var(--tap-bg); }
 #textView p.ocr { border-left: 3px solid var(--accent); padding-left: 8px; }
+/* library level headers */
+.list li.lvl { background: none; border: none; box-shadow: none; padding: 14px 4px 6px; gap: 8px; font-weight: 700; font-size: 17px; cursor: pointer; }
+.list li.lvl .arrow { width: 1em; color: var(--muted); }
+.list li.lvl .sub { font-weight: 400; }
