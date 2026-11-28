@@ -225,3 +225,5 @@ h2.sec { font-size: 13px; text-transform: uppercase; letter-spacing: .06em; colo
 .list li.lvl { background: none; border: none; box-shadow: none; padding: 14px 4px 6px; gap: 8px; font-weight: 700; font-size: 17px; cursor: pointer; }
 .list li.lvl .arrow { width: 1em; color: var(--muted); }
 .list li.lvl .sub { font-weight: 400; }
+
+.lvlPick { flex: 0 0 auto; max-width: 92px; font: inherit; font-size: 13px; padding: 6px 4px; border-radius: 8px; border: 1px solid var(--line); background: var(--surface); color: var(--muted); }

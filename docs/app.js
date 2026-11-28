@@ -2,8 +2,9 @@ import { books, S, save, isFlagged, toggleFlag, dueList, isDue, review } from '.
 import { loadDict, loadStrokes, loadWords, wordsFor, info, metaLine, readingLine, strokePaths, easeKey } from './kanji.js';
 import * as reader from './reader.js';
 import * as practice from './practice.js';
+import { tadokuLevel } from './tadoku.js';
 
-export const BUILD = 12;
+export const BUILD = 13;
 const $ = id => document.getElementById(id);
 $('buildNo').textContent = $('buildNoLib').textContent = BUILD;
 
@@ -68,7 +69,7 @@ async function addFiles(e) {
     if (recs.length > 1) say(`Adding ${++i} of ${recs.length}…`);
     Object.assign(rec, { page: 1, added: Date.now(), counts: null });
     const old = await books.get(rec.id);
-    if (old) Object.assign(rec, { page: old.page, counts: old.counts, added: old.added, opened: old.opened, text: old.text, ocr: old.ocr, textPages: old.textPages, textMode: old.textMode });
+    if (old) Object.assign(rec, { page: old.page, counts: old.counts, added: old.added, opened: old.opened, text: old.text, ocr: old.ocr, textPages: old.textPages, textMode: old.textMode, level: old.level });
     try { await books.put(rec); }
     catch (err) { say(`Phone storage is full — added ${i - 1} of ${recs.length} books.`, 6000); renderLibrary(); return; }
   }
@@ -81,9 +82,21 @@ $('fileInput').onchange = addFiles;
 $('folderInput').onchange = addFiles;
 // Level from the file name, else from its folders (nearest first): "Level 2", "Lv.2", "L2", "レベル２", "N5".
 // Returns { key, label } — key sorts easy to hard: numbered levels, then N5…N1, then no level.
-export function levelOf(name, path = '') {
+const START = { key: -1, label: 'Level Start' };
+// book.level (set by hand) wins: 's', a number, 'n1'..'n5', or 'none'.
+function fromCode(v) {
+  if (v === 's') return START;
+  if (/^n[1-5]$/.test(v)) return { key: 100 + (6 - v[1]), label: 'N' + v[1] };
+  if (v === 'none') return { key: 999, label: 'No level' };
+  return { key: +v, label: 'Level ' + +v };
+}
+export function levelOf(name, path = '', manual = null) {
+  if (manual != null) return fromCode(String(manual));
+  const t = tadokuLevel(name);
+  if (t != null) return fromCode(t);
   const half = s => s.replace(/[０-９]/g, d => String.fromCharCode(d.charCodeAt(0) - 0xfee0));
   for (const s of [name, ...path.split('/').filter(Boolean).reverse()].map(half)) {
+    if (/(?:level|lvl?|レベル|ﾚﾍﾞﾙ)[\s._:#-]*(?:start|スタート)/i.test(s)) return START;
     let m = s.match(/(?:level|lvl?|レベル|ﾚﾍﾞﾙ)[\s._:#-]*(\d{1,2})(?!\d)/i) || s.match(/(?:^|[^a-z0-9])l(\d)(?![0-9])/i);
     if (m) return { key: +m[1], label: 'Level ' + +m[1] };
     m = s.match(/(?:^|[^a-z0-9])(?:jlpt[\s_-]*)?n([1-5])(?![0-9a-z])/i);
@@ -91,9 +104,10 @@ export function levelOf(name, path = '') {
   }
   return { key: 999, label: 'No level' };
 }
+const LEVEL_CHOICES = [['s', 'Start'], ...[0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map(n => [String(n), 'Level ' + n]), ...[5, 4, 3, 2, 1].map(n => ['n' + n, 'N' + n]), ['none', 'No level']];
 async function renderLibrary() {
   const natural = (a, b) => a.localeCompare(b, undefined, { numeric: true });
-  const all = (await books.all()).map(b => ({ b, lv: levelOf(b.name, b.path) }))
+  const all = (await books.all()).map(b => ({ b, lv: levelOf(b.name, b.path, b.level) }))
     .sort((x, y) => x.lv.key - y.lv.key || natural(x.b.name, y.b.name));
   $('libEmpty').hidden = all.length > 0;
   const ul = $('bookList'); ul.innerHTML = '';
@@ -114,9 +128,14 @@ async function renderLibrary() {
     const li = document.createElement('li');
     const n = b.counts ? Object.keys(b.counts).length : null;
     const fl = b.counts ? Object.keys(b.counts).filter(isFlagged).length : 0;
-    li.innerHTML = `<div class="grow"><div class="name"></div><div class="sub">${n === null ? 'Not opened yet' : `${n} kanji · ${fl} flagged · page ${b.page}`}</div></div><button class="btn danger">✕</button>`;
+    li.innerHTML = `<div class="grow"><div class="name"></div><div class="sub">${n === null ? 'Not opened yet' : `${n} kanji · ${fl} flagged · page ${b.page}`}</div></div><select class="lvlPick" title="Level"></select><button class="btn danger">✕</button>`;
     li.querySelector('.name').textContent = b.name;
     li.querySelector('.grow').onclick = () => openBook(b);
+    const pick = li.querySelector('.lvlPick');
+    pick.innerHTML = '<option value="">Lv: auto</option>' + LEVEL_CHOICES.map(([v, l]) => `<option value="${v}">${l}</option>`).join('');
+    pick.value = b.level ?? '';
+    pick.onclick = ev => ev.stopPropagation();
+    pick.onchange = async () => { if (pick.value) b.level = pick.value; else delete b.level; await books.put(b); renderLibrary(); };
     li.querySelector('.danger').onclick = async ev => {
       ev.stopPropagation();
       if (!confirm(`Remove "${b.name}" from this phone? Your flagged kanji are kept.`)) return;
