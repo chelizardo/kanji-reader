@@ -1,0 +1,23 @@
+# Kanji Reader — START HERE
+
+Phone app (Android, installed from Chrome as a home-screen web app) for reading Japanese PDFs,
+tapping kanji to look them up, flagging them, and learning them by drawing.
+
+## Current state
+- **Build 1** (2026-11-27). Build number lives in `docs/app.js` (`BUILD`) and `docs/sw.js` (`VERSION`) — bump both every build, or phones keep the old cached app.
+- Hosting: GitHub Pages from `docs/` on `main`. Repo not yet created on GitHub at build 1.
+
+## Layout
+- `docs/` — the app (plain HTML/JS, no build step). `reader.js` PDF + tap, `practice.js` drawing check, `store.js` flags/SRS, `kanji.js` data.
+- `docs/data/` — packed by `node tools/pack.js _data_raw docs/data` from KANJIDIC2 + KanjiVG (r20260714).
+- `tools/serve.js` — local test server on :8765 (`node tools/serve.js`); `/_test/` serves `_test/` (git-ignored; holds Che's Kaeru reader PDF for testing — never commit or publish it).
+
+## Rulings / defaults
+- Che's PDFs are real text (not scans). Android only.
+- Stroke check tolerance: a stroke passes if shifted up to ~12/109 of the box; fails at 16 (`TUNE` in practice.js). Feel is Che's call.
+- SRS: perfect recall moves up a box (0,1,3,7,14,30,60,120 days); help or 2+ missed strokes resets to 10 minutes.
+- New/reset kanji: trace with ghost first, then from memory. Only the from-memory pass counts.
+
+## Known gaps
+- Vertical-text PDFs: tap boxes are a guess, untested.
+- Text view: map/label pages can leak stray furigana.
