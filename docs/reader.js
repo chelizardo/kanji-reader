@@ -52,12 +52,51 @@ const IMG_RE = /\.(jpe?g|png|webp|gif|bmp|avif)$/i;
 const MIME = { jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', webp: 'image/webp', gif: 'image/gif', bmp: 'image/bmp', avif: 'image/avif' };
 const natural = (a, b) => a.localeCompare(b, undefined, { numeric: true, sensitivity: 'base' });
 
-export async function unzipImages(blob) {
+// What a file really is, from its first bytes (comic files often have odd or missing extensions).
+export function sniff(u) {
+  const at = (o, ...b) => b.every((x, k) => u[o + k] === x);
+  const ascii = (o, s) => [...s].every((c, k) => u[o + k] === c.charCodeAt(0));
+  if (u.length < 12) return null;
+  if (at(0, 0xff, 0xd8, 0xff)) return 'image/jpeg';
+  if (at(0, 0x89, 0x50, 0x4e, 0x47)) return 'image/png';
+  if (ascii(0, 'GIF8')) return 'image/gif';
+  if (ascii(0, 'RIFF') && ascii(8, 'WEBP')) return 'image/webp';
+  if (ascii(0, 'BM')) return 'image/bmp';
+  if (ascii(4, 'ftypavi')) return 'image/avif';
+  if (at(0, 0x50, 0x4b, 0x03, 0x04)) return 'zip';
+  if (ascii(0, 'Rar!')) return 'rar';
+  if (ascii(0, '7z')) return '7z';
+  if (ascii(0, '%PDF')) return 'pdf';
+  return null;
+}
+const unzipBytes = async bytes => {
   const { unzip } = await import('./lib/fflate/fflate.mjs');
+  return new Promise((res, rej) => unzip(bytes, (err, f) => (err ? rej(err) : res(f))));
+};
+export async function unzipImages(blob) {
   const bytes = new Uint8Array(await blob.arrayBuffer());
-  const files = await new Promise((res, rej) => unzip(bytes, (err, f) => (err ? rej(err) : res(f))));
-  return Object.keys(files).filter(n => IMG_RE.test(n) && !/(^|\/)(__MACOSX|\.)/.test(n)).sort(natural)
-    .map(n => new Blob([files[n]], { type: MIME[n.split('.').pop().toLowerCase()] || 'image/jpeg' }));
+  const top = sniff(bytes);
+  if (top === 'rar') throw new Error('this comic is a RAR file (CBR) renamed to .cbz — the app can only read ZIP comics');
+  if (top === '7z') throw new Error('this comic is a 7-Zip file (CB7) — the app can only read ZIP comics');
+  if (top === 'pdf') throw new Error('this file is really a PDF — rename it to .pdf and add it again');
+  const pages = [], other = {};
+  const walk = async (bytes, prefix, depth) => {
+    const files = await unzipBytes(bytes);
+    for (const n of Object.keys(files)) {
+      const u = files[n];
+      if (!u.length || /(^|\/)__MACOSX\//.test(n)) continue;
+      const kind = sniff(u);
+      if (kind?.startsWith('image/')) pages.push({ name: prefix + n, blob: new Blob([u], { type: kind }) });
+      else if (kind === 'zip' && depth < 3) await walk(u, prefix + n + '/', depth + 1);   // comic inside the comic
+      else if (!n.endsWith('/')) { const ext = (n.match(/\.([^./]+)$/)?.[1] || kind || 'no type').toLowerCase(); other[ext] = (other[ext] || 0) + 1; }
+    }
+  };
+  await walk(bytes, '', 0);
+  if (!pages.length) {
+    const found = Object.entries(other).map(([e, c]) => `${c} .${e}`).join(', ');
+    throw new Error(found ? `no pictures inside — it holds ${found}` : 'the comic is empty');
+  }
+  return pages.sort((a, b) => natural(a.name, b.name)).map(p => p.blob);
 }
 
 function imageSource(blobs) {
