@@ -3,7 +3,7 @@ import { loadDict, loadStrokes, loadWords, wordsFor, info, metaLine, readingLine
 import * as reader from './reader.js';
 import * as practice from './practice.js';
 
-export const BUILD = 5;
+export const BUILD = 6;
 const $ = id => document.getElementById(id);
 $('buildNo').textContent = BUILD;
 
@@ -32,11 +32,26 @@ function say(t, ms) { toast.textContent = t; toast.hidden = false; clearTimeout(
 
 // ---------- library ----------
 $('fileInput').onchange = async e => {
-  const f = e.target.files[0]; e.target.value = '';
-  if (!f) return;
-  const rec = { id: f.name + ':' + f.size, name: f.name.replace(/\.pdf$/i, ''), size: f.size, blob: f, page: 1, added: Date.now(), counts: null };
+  const files = [...e.target.files]; e.target.value = '';
+  if (!files.length) return;
+  const f = files[0];
+  const isImg = x => /^image\//.test(x.type) || /\.(jpe?g|png|webp|gif|bmp|avif)$/i.test(x.name);
+  let rec;
+  if (files.length > 1 || isImg(f)) {
+    // one or more pictures: one book, pages in file-name order
+    const imgs = files.filter(isImg).sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
+    if (!imgs.length) { say('Those files are not PDFs, comics or pictures.', 3000); return; }
+    const size = imgs.reduce((s, x) => s + x.size, 0);
+    const base = imgs[0].name.replace(/\.[^.]+$/, '');
+    rec = { id: `img:${imgs[0].name}:${imgs.length}:${size}`, kind: 'images', blobs: imgs, size,
+      name: imgs.length > 1 ? `${base} (+${imgs.length - 1} pictures)` : base };
+  } else {
+    const kind = /\.(cbz|zip)$/i.test(f.name) ? 'cbz' : 'pdf';
+    rec = { id: f.name + ':' + f.size, kind, name: f.name.replace(/\.(pdf|cbz|zip)$/i, ''), size: f.size, blob: f };
+  }
+  Object.assign(rec, { page: 1, added: Date.now(), counts: null });
   const old = await books.get(rec.id);
-  if (old) Object.assign(rec, { page: old.page, counts: old.counts, added: old.added });
+  if (old) Object.assign(rec, { page: old.page, counts: old.counts, added: old.added, text: old.text, ocr: old.ocr, textPages: old.textPages });
   await books.put(rec);
   openBook(rec);
 };
@@ -68,7 +83,7 @@ async function openBook(rec) {
   $('title').textContent = rec.name;
   say('Opening…');
   try { await reader.open(rec, onTap); }
-  catch (err) { say('Could not open this PDF: ' + err.message, 5000); return; }
+  catch (err) { say('Could not open this file: ' + err.message, 5000); return; }
   finally { opening = false; }
   rec.opened = Date.now(); S.lastBook = rec.id; save();
   books.put(rec);
@@ -76,7 +91,8 @@ async function openBook(rec) {
     Object.assign(rec, await reader.index((i, n) => say(`Finding kanji… page ${i} of ${n}`)));
     books.put(rec);
     const n = Object.keys(rec.counts).length;
-    say(n ? `${n} different kanji in this book. Tap any of them.` : 'No text found — this PDF may be scanned pages.', 4000);
+    say(rec.textPages ? `${n} different kanji in this book. Tap any of them.`
+      : 'These pages are pictures: tap a speech bubble to read it, or drag a box with ▢ Box.', 5000);
   } else toast.hidden = true;
 }
 async function openLastBook() {
@@ -88,6 +104,7 @@ let pageSaveT = null;
 reader.setPageListener(b => { clearTimeout(pageSaveT); pageSaveT = setTimeout(() => books.put(b), 800); });
 $('modeBtn').onclick = () => { hidePopup(); reader.toggleMode(); };
 $('zoomIn').onclick = () => reader.zoom(1);
+$('boxBtn').onclick = () => { hidePopup(); reader.toggleBoxMode(); };
 $('zoomOut').onclick = () => reader.zoom(-1);
 
 // ---------- tap popup ----------

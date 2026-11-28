@@ -4,7 +4,8 @@ Phone app (Android, installed from Chrome as a home-screen web app) for reading 
 tapping kanji to look them up, flagging them, and learning them by drawing.
 
 ## Current state
-- **Build 5** (2026-11-27): install fix — service worker caches only the small shell before install, big data in background; manifest has id + separate any/maskable icons; in-app "Install app" button (beforeinstallprompt). Che saw "no app to install" in Chrome on build 4.
+- **Build 6** (2026-11-27): opens CBZ/ZIP comics, picture files (several = one book) and scanned PDFs. Pages without text: tap a speech bubble (flood-fill finds its edges) or drag a box (▢ Box) → Tesseract reads it on the phone (ocr.js; jpn = tessdata_fast, jpn_vert = tessdata_best because fast drops short columns like 雨が) → tappable kanji; read text is saved per page (book.ocr) and added to the book’s kanji counts/text, so Kanji tab + stories work. "Other direction" re-reads a bubble.
+- Build 5: install fix — service worker caches only the small shell before install, big data in background; manifest has id + separate any/maskable icons; in-app "Install app" button (beforeinstallprompt). Che saw "no app to install" in Chrome on build 4.
 - Build 4: Study tab switch "Always draw from memory (skip tracing)" (S.noTrace), applies to every practice mode.
 - Build 3: Study tab "Practice by story" — per book, Drill kanji (most-used first) or Fill in the story (sentences in order, one kanji blanked each; place saved per book+scope in S.storyPos). Scope toggle Flagged only / All.
 - Build 2: kanji pages show big English meaning + Words list (JMdict common, words in the open book first). Build number lives in `docs/app.js` (`BUILD`) and `docs/sw.js` (`VERSION`) — bump both every build, or phones keep the old cached app.
@@ -25,3 +26,5 @@ tapping kanji to look them up, flagging them, and learning them by drawing.
 - Vertical-text PDFs: tap boxes are a guess, untested.
 - Text view: map/label pages can leak stray furigana.
 - "In this book" word counts for verbs match the kanji stem + any hiragana, so words sharing a stem (行く / 行う / 行い) all get the same count.
+- Text reading (OCR) was tested only on generated manga-style pages (Noto Sans font), not real manga. Known slips: stray kana (っつ, か), furigana inside bubbles untested.
+- Browser-pane testing trap: if the test tab is not the front tab, pages never render (no animation frames). Close stray preview tabs.

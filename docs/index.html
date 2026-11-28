@@ -20,11 +20,11 @@
   <!-- Library -->
   <section id="v-library" class="view">
     <label class="big-btn">
-      <input type="file" id="fileInput" accept="application/pdf,.pdf" hidden>
-      ＋ Open a PDF
+      <input type="file" id="fileInput" accept="application/pdf,.pdf,.cbz,.zip,application/zip,image/*" multiple hidden>
+      ＋ Open a book
     </label>
     <ul id="bookList" class="list"></ul>
-    <p class="hint" id="libEmpty">Your PDFs stay on this phone. Open one to start reading.</p>
+    <p class="hint" id="libEmpty">Open a PDF, a CBZ comic, or pictures (pick several for one book). Your files stay on this phone.</p>
   </section>
 
   <!-- Reader -->
@@ -32,6 +32,7 @@
     <div id="readerBar">
       <button id="modeBtn" class="pill">Text view</button>
       <span id="pageInfo"></span>
+      <button id="boxBtn" class="pill" title="Drag a box over text to read it">▢ Box</button>
       <button id="zoomOut" class="pill">−</button>
       <button id="zoomIn" class="pill">＋</button>
     </div>

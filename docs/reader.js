@@ -1,35 +1,104 @@
-// PDF reader: page view (real page images, tap a character) and text view (reflowed, large type).
+// Reader: page view (tap a character) and text view (reflowed, large type).
+// Sources: PDFs with text, scanned PDFs, CBZ/ZIP comics, and image files.
+// Pages without text are read with text recognition (ocr.js): tap a speech bubble or drag a box.
 import * as pdfjsLib from './lib/pdfjs/pdf.min.mjs';
 import { isKanji } from './kanji.js';
 import { isFlagged, S, save } from './store.js';
+import * as ocr from './ocr.js';
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = './lib/pdfjs/pdf.worker.min.mjs';
 
 const $ = id => document.getElementById(id);
 const pagesEl = $('pages'), textEl = $('textView'), readerView = $('v-reader');
 
-let doc = null, book = null, onTap = null;
-let pageEls = [], pageData = [];   // pageData[i] = { boxes, str } once text is extracted
+let src = null, book = null, onTap = null;
+let pageEls = [], pageData = [];   // pageData[i] = { boxes, str, lines, w, h } once extracted
 let observer = null, rendered = new Set(), renderGen = 0;
-let tapMark = null;                // { page, box } or text span
+let tapMark = null;                // { page, box }
+let boxMode = false;
 
 export const current = () => book;
 export const _pageData = () => pageData; // for testing
+export const _src = () => src;           // for testing
+
+// ---------- sources ----------
+async function pdfSource(blob) {
+  const data = new Uint8Array(await blob.arrayBuffer());
+  const doc = await pdfjsLib.getDocument({
+    data, cMapUrl: './lib/pdfjs/cmaps/', cMapPacked: true, standardFontDataUrl: './lib/pdfjs/standard_fonts/',
+  }).promise;
+  return {
+    n: doc.numPages,
+    async size(i) { const v = (await doc.getPage(i + 1)).getViewport({ scale: 1 }); return { w: v.width, h: v.height }; },
+    async render(i, cv, scale) {
+      const page = await doc.getPage(i + 1), vp = page.getViewport({ scale });
+      cv.width = Math.floor(vp.width); cv.height = Math.floor(vp.height);
+      await page.render({ canvasContext: cv.getContext('2d'), viewport: vp }).promise;
+    },
+    async crop(i, r, scale) {   // render just a region, sharply, for text recognition
+      const page = await doc.getPage(i + 1);
+      const vp = page.getViewport({ scale, offsetX: -r.x * scale, offsetY: -r.y * scale });
+      const cv = document.createElement('canvas');
+      cv.width = Math.ceil(r.w * scale); cv.height = Math.ceil(r.h * scale);
+      await page.render({ canvasContext: cv.getContext('2d'), viewport: vp }).promise;
+      return cv;
+    },
+    async text(i) { return extractPdf(doc, i); },
+    destroy() { doc.destroy(); },
+  };
+}
+
+const IMG_RE = /\.(jpe?g|png|webp|gif|bmp|avif)$/i;
+const MIME = { jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', webp: 'image/webp', gif: 'image/gif', bmp: 'image/bmp', avif: 'image/avif' };
+const natural = (a, b) => a.localeCompare(b, undefined, { numeric: true, sensitivity: 'base' });
+
+export async function unzipImages(blob) {
+  const { unzip } = await import('./lib/fflate/fflate.mjs');
+  const bytes = new Uint8Array(await blob.arrayBuffer());
+  const files = await new Promise((res, rej) => unzip(bytes, (err, f) => (err ? rej(err) : res(f))));
+  return Object.keys(files).filter(n => IMG_RE.test(n) && !/(^|\/)(__MACOSX|\.)/.test(n)).sort(natural)
+    .map(n => new Blob([files[n]], { type: MIME[n.split('.').pop().toLowerCase()] || 'image/jpeg' }));
+}
+
+function imageSource(blobs) {
+  const bitmaps = new Map();
+  const bmp = async i => { if (!bitmaps.has(i)) bitmaps.set(i, await createImageBitmap(blobs[i])); return bitmaps.get(i); };
+  return {
+    n: blobs.length, images: true,
+    async size(i) { const b = await bmp(i); return { w: b.width, h: b.height }; },
+    async render(i, cv, scale) {
+      const b = await bmp(i);
+      cv.width = Math.floor(b.width * scale); cv.height = Math.floor(b.height * scale);
+      const g = cv.getContext('2d'); g.imageSmoothingQuality = 'high';
+      g.drawImage(b, 0, 0, cv.width, cv.height);
+    },
+    async crop(i, r, scale) {
+      const b = await bmp(i), cv = document.createElement('canvas');
+      cv.width = Math.ceil(r.w * scale); cv.height = Math.ceil(r.h * scale);
+      const g = cv.getContext('2d'); g.imageSmoothingQuality = 'high';
+      g.drawImage(b, r.x, r.y, r.w, r.h, 0, 0, cv.width, cv.height);
+      return cv;
+    },
+    async text(i) { const s = await this.size(i); return { boxes: [], str: '', lines: [], w: s.w, h: s.h }; },
+    release(i) { bitmaps.get(i)?.close?.(); bitmaps.delete(i); },
+    destroy() { bitmaps.forEach(b => b.close?.()); bitmaps.clear(); },
+  };
+}
 
 export async function open(rec, tapHandler) {
   close();
   book = rec; onTap = tapHandler;
-  const data = new Uint8Array(await rec.blob.arrayBuffer());
-  doc = await pdfjsLib.getDocument({
-    data, cMapUrl: './lib/pdfjs/cmaps/', cMapPacked: true,
-    standardFontDataUrl: './lib/pdfjs/standard_fonts/',
-  }).promise;
-  pageData = new Array(doc.numPages);
+  if (rec.kind === 'cbz') src = imageSource(await unzipImages(rec.blob));
+  else if (rec.kind === 'images') src = imageSource(rec.blobs);
+  else src = await pdfSource(rec.blob);
+  if (!src.n) throw new Error('no pages found');
+  book.ocr ||= {};
+  pageData = new Array(src.n);
   await layoutPages();
   if (S.textMode) await showText(); else showPages();
-  const start = Math.min(rec.page || 1, doc.numPages);
+  const start = Math.min(rec.page || 1, src.n);
   requestAnimationFrame(() => scrollToPage(start));
-  return doc.numPages;
+  return src.n;
 }
 
 export function close() {
@@ -37,12 +106,12 @@ export function close() {
   observer?.disconnect(); observer = null;
   rendered.clear(); pageEls = []; pageData = [];
   pagesEl.innerHTML = ''; textEl.innerHTML = ''; tapMark = null;
-  doc?.destroy(); doc = null; book = null;
+  ocr.hidePanel(); setBoxMode(false);
+  src?.destroy(); src = null; book = null;
 }
 
-// ---------- text extraction ----------
-async function extract(i) {
-  if (pageData[i]) return pageData[i];
+// ---------- text ----------
+async function extractPdf(doc, i) {
   const page = await doc.getPage(i + 1);
   const vp = page.getViewport({ scale: 1 });
   const tc = await page.getTextContent();
@@ -79,20 +148,32 @@ async function extract(i) {
     if (it.hasEOL) { if (!small) str += '\n'; if (line) { lines.push(line); line = ''; } }
   }
   if (line) lines.push(line);
-  return (pageData[i] = { boxes, str, lines, w: vp.width, h: vp.height });
+  return { boxes, str, lines, w: vp.width, h: vp.height };
 }
+async function extract(i) {
+  if (!pageData[i]) pageData[i] = await src.text(i);
+  return pageData[i];
+}
+const hasText = d => d.boxes.some(b => isKanji(b.ch) || /[぀-ヿ]/.test(b.ch));
 
 // Count every kanji in the book (runs once per book, result saved on the record)
 export async function index(progress) {
   const counts = {};
   let text = '';   // whole book, no furigana — used to find which words appear in it
-  for (let i = 0; i < doc.numPages; i++) {
+  let textPages = 0;
+  for (let i = 0; i < src.n && !src.images; i++) {   // image books have no built-in text
     const d = await extract(i);
+    if (hasText(d)) textPages++;
     for (const ch of d.str) if (isKanji(ch)) counts[ch] = (counts[ch] || 0) + 1;
     text += d.str.replace(/\n/g, '') + '\n';
-    progress?.(i + 1, doc.numPages);
+    progress?.(i + 1, src.n);
   }
-  return { counts, text };
+  // text already read from pictures (kept across re-indexing)
+  for (const list of Object.values(book.ocr || {})) for (const o of list) {
+    for (const ch of o.text) if (isKanji(ch)) counts[ch] = (counts[ch] || 0) + 1;
+    text += o.text + '\n';
+  }
+  return { counts, text, textPages };
 }
 
 function contextAt(str, at) {
@@ -108,16 +189,16 @@ function contextAt(str, at) {
 function cssWidth() { return Math.round(readerView.clientWidth * S.zoom) - 16; }
 
 async function layoutPages() {
-  const p1 = await doc.getPage(1);
-  const v1 = p1.getViewport({ scale: 1 });
-  const ratio = v1.height / v1.width;
+  const s1 = await src.size(0);
+  const ratio = s1.h / s1.w;
   const W = cssWidth();
-  for (let i = 0; i < doc.numPages; i++) {
+  for (let i = 0; i < src.n; i++) {
     const el = document.createElement('div');
     el.className = 'page'; el.dataset.i = i;
     el.style.width = W + 'px'; el.style.height = Math.round(W * ratio) + 'px';
-    el.innerHTML = '<canvas></canvas><div class="marks"></div>';
-    el.addEventListener('click', e => tapPage(i, el, e));
+    el.innerHTML = '<canvas></canvas><div class="marks"></div><div class="band" hidden></div>';
+    el.addEventListener('click', e => { if (!boxMode && !el._dragged) tapPage(i, el, e); el._dragged = false; });
+    attachBoxDrag(i, el);
     pagesEl.appendChild(el); pageEls.push(el);
   }
   observer = new IntersectionObserver(entries => {
@@ -134,17 +215,15 @@ async function renderPage(i) {
   if (rendered.has(i)) return;
   rendered.add(i);
   const gen = renderGen, el = pageEls[i];
-  const page = await doc.getPage(i + 1);
+  const sz = await src.size(i);
   if (gen !== renderGen || !rendered.has(i)) return;
   const W = cssWidth();
-  const v1 = page.getViewport({ scale: 1 });
-  const scale = W / v1.width;
-  el.style.width = W + 'px'; el.style.height = Math.round(v1.height * scale) + 'px';
+  const scale = W / sz.w;
+  el.style.width = W + 'px'; el.style.height = Math.round(sz.h * scale) + 'px';
   const dpr = Math.min(window.devicePixelRatio || 1, 3);
-  const vp = page.getViewport({ scale: scale * dpr });
   const cv = el.querySelector('canvas');
-  cv.width = Math.floor(vp.width); cv.height = Math.floor(vp.height);
-  try { await page.render({ canvasContext: cv.getContext('2d'), viewport: vp }).promise; } catch { return; }
+  try { await src.render(i, cv, scale * dpr); } catch { return; }
+  if (gen !== renderGen) return;
   el.dataset.scale = scale;
   await extract(i);
   drawMarks(i);
@@ -155,26 +234,51 @@ function unrenderPage(i) {
   rendered.delete(i);
   const cv = pageEls[i]?.querySelector('canvas');
   if (cv) { cv.width = 0; cv.height = 0; }
+  src?.release?.(i);
 }
 
 function drawMarks(i) {
   const el = pageEls[i], d = pageData[i];
   if (!el || !d || !el.dataset.scale) return;
   const s = +el.dataset.scale, m = el.querySelector('.marks');
+  const box = (cls, b) => `<div class="${cls}" style="left:${b.x * s}px;top:${b.y * s}px;width:${b.w * s}px;height:${b.h * s}px"></div>`;
   let html = '';
+  for (const o of book.ocr[i] || []) html += box('r', o);   // regions already read from the picture
+  if (reading && reading.page === i) html += box('o', reading.rect);
   for (const b of d.boxes) {
     const tapped = tapMark && tapMark.page === i && tapMark.box === b;
     if (!tapped && !isFlagged(b.ch)) continue;
-    html += `<div class="${tapped ? 't' : 'f'}" style="left:${b.x * s}px;top:${b.y * s}px;width:${b.w * s}px;height:${b.h * s}px"></div>`;
+    html += box(tapped ? 't' : 'f', b);
   }
   m.innerHTML = html;
 }
 
+function pagePoint(i, el, e) {
+  const r = el.getBoundingClientRect();
+  const s = +el.dataset.scale || r.width / (pageData[i]?.w || r.width);
+  return { x: (e.clientX - r.left) / s, y: (e.clientY - r.top) / s, s };
+}
+
 async function tapPage(i, el, e) {
   const d = await extract(i);
-  const r = el.getBoundingClientRect();
-  const s = +el.dataset.scale || r.width / d.w;
-  const x = (e.clientX - r.left) / s, y = (e.clientY - r.top) / s;
+  const { x, y, s } = pagePoint(i, el, e);
+  // tapped a region that was already read? show it again
+  const prevRead = (book.ocr[i] || []).find(o => x >= o.x && x <= o.x + o.w && y >= o.y && y <= o.y + o.h);
+  if (prevRead) {
+    ocr.showResult(prevRead.text, onTap, () => {   // still allow a re-read in the other direction
+      book.ocr[i] = book.ocr[i].filter(o => o !== prevRead);
+      removeFromBook(prevRead.text);
+      readRegion(i, prevRead, !prevRead.vertical);
+    });
+    return;
+  }
+  // pages without text: read the speech bubble under the finger
+  if (!hasText(d)) {
+    const cv = el.querySelector('canvas');
+    const k = cv.width / (d.w);   // canvas pixels per page unit
+    const r = ocr.findBubble(cv, x * k, y * k);
+    return readRegion(i, { x: r.x / k, y: r.y / k, w: r.w / k, h: r.h / k });
+  }
   // nearest kanji box within a finger's reach (~5 mm)
   const reach = 14 / s;
   let best = null, bestD = Infinity;
@@ -193,6 +297,85 @@ async function tapPage(i, el, e) {
   onTap(best.ch, contextAt(d.str, best.at));
 }
 
+// ---------- reading text from the picture ----------
+let reading = null; // { page, rect }
+async function readRegion(i, rect, forceVertical) {
+  const d = pageData[i];
+  rect = clampRect(rect, d.w, d.h);
+  if (rect.w < 4 || rect.h < 4) return;
+  reading = { page: i, rect }; drawMarks(i);
+  ocr.showStatus('Reading the text…');
+  try {
+    // render the region sharply: aim for ~1500 px on the long side
+    const scale = Math.min(6, Math.max(1, 1500 / Math.max(rect.w, rect.h)));
+    const crop = await src.crop(i, rect, scale);
+    const vertical = forceVertical ?? rect.h > rect.w * 1.15;
+    const text = await ocr.recognize(crop, vertical);
+    if (!text) { ocr.showStatus('No Japanese text found there. Try dragging a box with ▢ Box.', true); return; }
+    const entry = { ...rect, text, vertical };
+    (book.ocr[i] ||= []).push(entry);
+    addToBook(text);
+    ocr.showResult(text, onTap, () => { // "other direction" re-read
+      book.ocr[i] = book.ocr[i].filter(o => o !== entry);
+      removeFromBook(text);
+      readRegion(i, rect, !vertical);
+    });
+  } catch (err) {
+    ocr.showStatus('Could not read text: ' + err.message, true);
+  } finally {
+    reading = null; drawMarks(i);
+  }
+}
+const clampRect = (r, W, H) => {
+  const x = Math.max(0, r.x), y = Math.max(0, r.y);
+  return { x, y, w: Math.min(W, r.x + r.w) - x, h: Math.min(H, r.y + r.h) - y };
+};
+function addToBook(text) {
+  book.counts ||= {};
+  for (const ch of text) if (isKanji(ch)) book.counts[ch] = (book.counts[ch] || 0) + 1;
+  book.text = (book.text || '') + text + '\n';
+  textEl.innerHTML = '';   // text view rebuilds with the new text
+  onBookChange?.(book);
+}
+function removeFromBook(text) {
+  for (const ch of text) if (isKanji(ch) && book.counts[ch]) { if (--book.counts[ch] <= 0) delete book.counts[ch]; }
+  book.text = (book.text || '').replace(text + '\n', '');
+  onBookChange?.(book);
+}
+
+// Box mode: drag a rectangle over any text
+export function setBoxMode(on) {
+  boxMode = on;
+  pagesEl.classList.toggle('boxing', on);
+  $('boxBtn')?.classList.toggle('on', on);
+}
+export const toggleBoxMode = () => setBoxMode(!boxMode);
+function attachBoxDrag(i, el) {
+  let start = null;
+  const band = el.querySelector('.band');
+  el.addEventListener('pointerdown', e => {
+    if (!boxMode) return;
+    start = pagePoint(i, el, e);
+    try { el.setPointerCapture(e.pointerId); } catch {}
+  });
+  el.addEventListener('pointermove', e => {
+    if (!start) return;
+    const p = pagePoint(i, el, e), s = p.s;
+    Object.assign(band.style, { left: Math.min(start.x, p.x) * s + 'px', top: Math.min(start.y, p.y) * s + 'px', width: Math.abs(p.x - start.x) * s + 'px', height: Math.abs(p.y - start.y) * s + 'px' });
+    band.hidden = false;
+  });
+  el.addEventListener('pointerup', async e => {
+    if (!start) return;
+    const p = pagePoint(i, el, e), a = start; start = null; band.hidden = true;
+    if (Math.abs(p.x - a.x) * p.s < 12 || Math.abs(p.y - a.y) * p.s < 12) return;
+    el._dragged = true;
+    setBoxMode(false);
+    await extract(i);
+    readRegion(i, { x: Math.min(a.x, p.x), y: Math.min(a.y, p.y), w: Math.abs(p.x - a.x), h: Math.abs(p.y - a.y) });
+  });
+  el.addEventListener('pointercancel', () => { start = null; band.hidden = true; });
+}
+
 export function clearTap() {
   const prev = tapMark; tapMark = null;
   if (prev?.page !== undefined) drawMarks(prev.page);
@@ -202,6 +385,7 @@ export function clearTap() {
 export function refreshMarks() {
   for (const i of rendered) drawMarks(i);
   textEl.querySelectorAll('.k').forEach(sp => sp.classList.toggle('f', isFlagged(sp.textContent)));
+  ocr.refreshFlags();
 }
 
 function currentPage() {
@@ -212,13 +396,13 @@ function currentPage() {
   return p + 1;
 }
 function updatePageInfo() {
-  if (!doc) return;
+  if (!src) return;
   const p = currentPage();
-  $('pageInfo').textContent = `${p} / ${doc.numPages}`;
-  if (book && book.page !== p) { book.page = p; onPageChange?.(book); }
+  $('pageInfo').textContent = `${p} / ${src.n}`;
+  if (book && book.page !== p) { book.page = p; onBookChange?.(book); }
 }
-let onPageChange = null;
-export function setPageListener(fn) { onPageChange = fn; }
+let onBookChange = null;
+export function setPageListener(fn) { onBookChange = fn; }
 readerView.addEventListener('scroll', () => { clearTimeout(readerView._t); readerView._t = setTimeout(updatePageInfo, 150); });
 
 function scrollToPage(p) {
@@ -246,9 +430,9 @@ async function showText(progress) {
   textEl.style.setProperty('--tsize', S.textSize + 'px');
   if (!textEl.childElementCount) {
     let html = '';
-    for (let i = 0; i < doc.numPages; i++) {
+    for (let i = 0; i < src.n; i++) {
       const d = await extract(i);
-      progress?.(i + 1, doc.numPages);
+      progress?.(i + 1, src.n);
       html += `<div class="pg">Page ${i + 1}</div>`;
       // join wrapped lines; break paragraphs after sentence-ending lines
       let para = '';
@@ -257,8 +441,10 @@ async function showText(progress) {
         if (/[。」』！？!?]$/.test(ln)) { html += `<p>${wrapKanji(para)}</p>`; para = ''; }
       }
       if (para) html += `<p>${wrapKanji(para)}</p>`;
+      for (const o of book.ocr[i] || []) html += `<p class="ocr">${wrapKanji(o.text)}</p>`;
     }
-    textEl.innerHTML = html || '<p class="hint">No text found in this PDF.</p>';
+    textEl.innerHTML = html.replace(/(<div class="pg">Page \d+<\/div>)+$/, '') ||
+      '<p class="hint">No text yet. In page view, tap a speech bubble (or drag a box with ▢ Box) to read text from the picture.</p>';
   }
 }
 textEl.addEventListener('click', e => {
@@ -275,7 +461,7 @@ textEl.addEventListener('click', e => {
 });
 
 export async function toggleMode() {
-  if (!doc) return;
+  if (!src) return;
   const p = currentPage();
   S.textMode = !S.textMode; save();
   if (S.textMode) await showText(); else showPages();
@@ -286,11 +472,11 @@ export async function toggleMode() {
 let lastW = 0, resizeT = null;
 window.addEventListener('resize', () => {
   clearTimeout(resizeT);
-  resizeT = setTimeout(() => { if (doc && !S.textMode && readerView.clientWidth && readerView.clientWidth !== lastW) { lastW = readerView.clientWidth; zoom(0); } }, 200);
+  resizeT = setTimeout(() => { if (src && !S.textMode && readerView.clientWidth && readerView.clientWidth !== lastW) { lastW = readerView.clientWidth; zoom(0); } }, 200);
 });
 
 export async function zoom(dir) {
-  if (!doc) return;
+  if (!src) return;
   if (S.textMode) {
     S.textSize = Math.max(14, Math.min(40, S.textSize + dir * 3)); save();
     textEl.style.setProperty('--tsize', S.textSize + 'px');
