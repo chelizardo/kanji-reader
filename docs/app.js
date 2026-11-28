@@ -3,7 +3,7 @@ import { loadDict, loadStrokes, loadWords, wordsFor, info, metaLine, readingLine
 import * as reader from './reader.js';
 import * as practice from './practice.js';
 
-export const BUILD = 6;
+export const BUILD = 7;
 const $ = id => document.getElementById(id);
 $('buildNo').textContent = BUILD;
 
@@ -31,30 +31,54 @@ const toast = $('indexing');
 function say(t, ms) { toast.textContent = t; toast.hidden = false; clearTimeout(toast._t); if (ms) toast._t = setTimeout(() => (toast.hidden = true), ms); }
 
 // ---------- library ----------
-$('fileInput').onchange = async e => {
-  const files = [...e.target.files]; e.target.value = '';
-  if (!files.length) return;
-  const f = files[0];
+// Several files at once (or a whole folder): every PDF / comic is its own book;
+// pictures in the same folder become one book, pages in file-name order.
+export function groupFiles(files) {
+  const natural = (a, b) => a.localeCompare(b, undefined, { numeric: true });
   const isImg = x => /^image\//.test(x.type) || /\.(jpe?g|png|webp|gif|bmp|avif)$/i.test(x.name);
-  let rec;
-  if (files.length > 1 || isImg(f)) {
-    // one or more pictures: one book, pages in file-name order
-    const imgs = files.filter(isImg).sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
-    if (!imgs.length) { say('Those files are not PDFs, comics or pictures.', 3000); return; }
+  const isBook = x => /\.(pdf|cbz|zip)$/i.test(x.name) || /pdf|zip/.test(x.type);
+  const dirOf = x => (x.webkitRelativePath || '').split('/').slice(0, -1).join('/');
+  const recs = [], picDirs = new Map();
+  let skipped = 0;
+  for (const f of [...files].sort((a, b) => natural(a.webkitRelativePath || a.name, b.webkitRelativePath || b.name))) {
+    if (isImg(f)) { const d = dirOf(f); if (!picDirs.has(d)) picDirs.set(d, []); picDirs.get(d).push(f); }
+    else if (isBook(f)) {
+      const kind = /\.(cbz|zip)$/i.test(f.name) || /zip/.test(f.type) ? 'cbz' : 'pdf';
+      recs.push({ id: f.name + ':' + f.size, kind, name: f.name.replace(/\.(pdf|cbz|zip)$/i, ''), size: f.size, blob: f });
+    } else skipped++;
+  }
+  for (const [dir, imgs] of picDirs) {
+    imgs.sort((a, b) => natural(a.name, b.name));
     const size = imgs.reduce((s, x) => s + x.size, 0);
     const base = imgs[0].name.replace(/\.[^.]+$/, '');
-    rec = { id: `img:${imgs[0].name}:${imgs.length}:${size}`, kind: 'images', blobs: imgs, size,
-      name: imgs.length > 1 ? `${base} (+${imgs.length - 1} pictures)` : base };
-  } else {
-    const kind = /\.(cbz|zip)$/i.test(f.name) ? 'cbz' : 'pdf';
-    rec = { id: f.name + ':' + f.size, kind, name: f.name.replace(/\.(pdf|cbz|zip)$/i, ''), size: f.size, blob: f };
+    const folder = dir.split('/').pop();
+    recs.push({ id: `img:${dir ? dir + '/' : ''}${imgs[0].name}:${imgs.length}:${size}`, kind: 'images', blobs: imgs, size,
+      name: folder || (imgs.length > 1 ? `${base} (+${imgs.length - 1} pictures)` : base) });
   }
-  Object.assign(rec, { page: 1, added: Date.now(), counts: null });
-  const old = await books.get(rec.id);
-  if (old) Object.assign(rec, { page: old.page, counts: old.counts, added: old.added, text: old.text, ocr: old.ocr, textPages: old.textPages });
-  await books.put(rec);
-  openBook(rec);
-};
+  recs.sort((a, b) => natural(a.name, b.name));
+  return { recs, skipped };
+}
+async function addFiles(e) {
+  const files = [...e.target.files]; e.target.value = '';
+  if (!files.length) return;
+  const { recs, skipped } = groupFiles(files);
+  if (!recs.length) { say('Those files are not PDFs, comics or pictures.', 3000); return; }
+  let i = 0;
+  for (const rec of recs) {
+    if (recs.length > 1) say(`Adding ${++i} of ${recs.length}…`);
+    Object.assign(rec, { page: 1, added: Date.now(), counts: null });
+    const old = await books.get(rec.id);
+    if (old) Object.assign(rec, { page: old.page, counts: old.counts, added: old.added, opened: old.opened, text: old.text, ocr: old.ocr, textPages: old.textPages });
+    try { await books.put(rec); }
+    catch (err) { say(`Phone storage is full — added ${i - 1} of ${recs.length} books.`, 6000); renderLibrary(); return; }
+  }
+  if (recs.length === 1 && !skipped) return openBook(recs[0]);
+  show('library');
+  const s = skipped ? ` · skipped ${skipped} other file${skipped > 1 ? 's' : ''}` : '';
+  say(`Added ${recs.length} book${recs.length > 1 ? 's' : ''}${s}. Tap one to open it.`, 5000);
+}
+$('fileInput').onchange = addFiles;
+$('folderInput').onchange = addFiles;
 async function renderLibrary() {
   const all = (await books.all()).sort((a, b) => (b.opened || b.added) - (a.opened || a.added));
   $('libEmpty').hidden = all.length > 0;

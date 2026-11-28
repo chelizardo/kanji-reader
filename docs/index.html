@@ -21,10 +21,14 @@
   <section id="v-library" class="view">
     <label class="big-btn">
       <input type="file" id="fileInput" accept="application/pdf,.pdf,.cbz,.zip,application/zip,image/*" multiple hidden>
-      ＋ Open a book
+      ＋ Open books (pick one or many)
+    </label>
+    <label class="big-btn">
+      <input type="file" id="folderInput" webkitdirectory multiple hidden>
+      ＋ Add a whole folder
     </label>
     <ul id="bookList" class="list"></ul>
-    <p class="hint" id="libEmpty">Open a PDF, a CBZ comic, or pictures (pick several for one book). Your files stay on this phone.</p>
+    <p class="hint" id="libEmpty">Open PDFs, CBZ comics or pictures — pick as many as you like, or a whole folder. Each PDF or comic is its own book; pictures in one folder make one book. Your files stay on this phone.</p>
   </section>
 
   <!-- Reader -->
