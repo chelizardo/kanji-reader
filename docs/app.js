@@ -3,7 +3,7 @@ import { loadDict, loadStrokes, loadWords, wordsFor, info, metaLine, readingLine
 import * as reader from './reader.js';
 import * as practice from './practice.js';
 
-export const BUILD = 11;
+export const BUILD = 12;
 const $ = id => document.getElementById(id);
 $('buildNo').textContent = $('buildNoLib').textContent = BUILD;
 
