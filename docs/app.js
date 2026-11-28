@@ -1,0 +1,239 @@
+import { books, S, save, isFlagged, toggleFlag, dueList, isDue, review } from './store.js';
+import { loadDict, loadStrokes, info, metaLine, readingLine, strokePaths, easeKey } from './kanji.js';
+import * as reader from './reader.js';
+import * as practice from './practice.js';
+
+export const BUILD = 1;
+const $ = id => document.getElementById(id);
+$('buildNo').textContent = BUILD;
+
+// ---------- navigation ----------
+const TITLES = { library: 'Kanji Reader', reader: 'Reading', kanji: 'Kanji', detail: 'Kanji', study: 'Study', practice: 'Practice' };
+const NAV = { library: 1, reader: 1, kanji: 1, study: 1 };
+let stack = ['library'];
+function show(v, push = true) {
+  if (push && stack[stack.length - 1] !== v) stack.push(v);
+  if (NAV[v]) stack = [v];
+  document.querySelectorAll('.view').forEach(x => x.classList.toggle('on', x.id === 'v-' + v));
+  document.querySelectorAll('#nav button').forEach(b => b.classList.toggle('on', b.dataset.view === v));
+  $('backBtn').hidden = stack.length < 2;
+  $('title').textContent = v === 'reader' && reader.current() ? reader.current().name : TITLES[v];
+  hidePopup();
+  if (v === 'library') renderLibrary();
+  if (v === 'kanji') renderKanji();
+  if (v === 'study') renderStudy();
+  if (v === 'reader' && !reader.current() && !opening) openLastBook();
+}
+$('backBtn').onclick = () => { stack.pop(); show(stack[stack.length - 1] || 'library', false); };
+document.querySelectorAll('#nav button').forEach(b => (b.onclick = () => show(b.dataset.view)));
+
+const toast = $('indexing');
+function say(t, ms) { toast.textContent = t; toast.hidden = false; clearTimeout(toast._t); if (ms) toast._t = setTimeout(() => (toast.hidden = true), ms); }
+
+// ---------- library ----------
+$('fileInput').onchange = async e => {
+  const f = e.target.files[0]; e.target.value = '';
+  if (!f) return;
+  const rec = { id: f.name + ':' + f.size, name: f.name.replace(/\.pdf$/i, ''), size: f.size, blob: f, page: 1, added: Date.now(), counts: null };
+  const old = await books.get(rec.id);
+  if (old) Object.assign(rec, { page: old.page, counts: old.counts, added: old.added });
+  await books.put(rec);
+  openBook(rec);
+};
+async function renderLibrary() {
+  const all = (await books.all()).sort((a, b) => (b.opened || b.added) - (a.opened || a.added));
+  $('libEmpty').hidden = all.length > 0;
+  const ul = $('bookList'); ul.innerHTML = '';
+  for (const b of all) {
+    const li = document.createElement('li');
+    const n = b.counts ? Object.keys(b.counts).length : null;
+    const fl = b.counts ? Object.keys(b.counts).filter(isFlagged).length : 0;
+    li.innerHTML = `<div class="grow"><div class="name"></div><div class="sub">${n === null ? 'Not opened yet' : `${n} kanji · ${fl} flagged · page ${b.page}`}</div></div><button class="btn danger">✕</button>`;
+    li.querySelector('.name').textContent = b.name;
+    li.querySelector('.grow').onclick = () => openBook(b);
+    li.querySelector('.danger').onclick = async ev => {
+      ev.stopPropagation();
+      if (!confirm(`Remove "${b.name}" from this phone? Your flagged kanji are kept.`)) return;
+      if (reader.current()?.id === b.id) reader.close();
+      await books.del(b.id); renderLibrary();
+    };
+    ul.appendChild(li);
+  }
+}
+
+let opening = false;
+async function openBook(rec) {
+  opening = true;
+  show('reader');
+  $('title').textContent = rec.name;
+  say('Opening…');
+  try { await reader.open(rec, onTap); }
+  catch (err) { say('Could not open this PDF: ' + err.message, 5000); return; }
+  finally { opening = false; }
+  rec.opened = Date.now(); S.lastBook = rec.id; save();
+  books.put(rec);
+  if (!rec.counts) {
+    rec.counts = await reader.index((i, n) => say(`Finding kanji… page ${i} of ${n}`));
+    books.put(rec);
+    const n = Object.keys(rec.counts).length;
+    say(n ? `${n} different kanji in this book. Tap any of them.` : 'No text found — this PDF may be scanned pages.', 4000);
+  } else toast.hidden = true;
+}
+async function openLastBook() {
+  const b = S.lastBook && (await books.get(S.lastBook));
+  if (b) openBook(b);
+  else { $('pageInfo').textContent = 'Open a PDF from the Library'; }
+}
+let pageSaveT = null;
+reader.setPageListener(b => { clearTimeout(pageSaveT); pageSaveT = setTimeout(() => books.put(b), 800); });
+$('modeBtn').onclick = () => { hidePopup(); reader.toggleMode(); };
+$('zoomIn').onclick = () => reader.zoom(1);
+$('zoomOut').onclick = () => reader.zoom(-1);
+
+// ---------- tap popup ----------
+let popCh = null, popCtx = '';
+function onTap(ch, ctx) {
+  if (!ch) return hidePopup();
+  const i = info(ch); if (!i) return hidePopup();
+  popCh = ch; popCtx = ctx || '';
+  $('popChar').textContent = ch;
+  $('popMeaning').textContent = i.meanings.slice(0, 4).join(', ') || '—';
+  $('popRead').textContent = readingLine(i);
+  setFlagBtn($('popFlag'), ch);
+  $('popup').hidden = false;
+}
+function hidePopup() { $('popup').hidden = true; if (popCh) reader.clearTap(); popCh = null; }
+function setFlagBtn(btn, ch) { btn.textContent = isFlagged(ch) ? '★ Flagged' : '☆ Flag to learn'; btn.classList.toggle('primary', !isFlagged(ch)); }
+$('popFlag').onclick = () => { toggleFlag(popCh, popCtx, reader.current()?.name); setFlagBtn($('popFlag'), popCh); reader.refreshMarks(); };
+$('popMore').onclick = () => { const c = popCh, x = popCtx; hidePopup(); openDetail(c, x); };
+
+// ---------- kanji list ----------
+let tab = 'flagged', sort = 'count';
+document.querySelectorAll('.tab').forEach(b => (b.onclick = () => { tab = b.dataset.tab; renderKanji(); }));
+document.querySelectorAll('[data-sort]').forEach(b => (b.onclick = () => { sort = b.dataset.sort; renderKanji(); }));
+function renderKanji() {
+  document.querySelectorAll('.tab').forEach(b => b.classList.toggle('on', b.dataset.tab === tab));
+  document.querySelectorAll('[data-sort]').forEach(b => b.classList.toggle('on', b.dataset.sort === sort));
+  $('kanjiSort').hidden = tab !== 'book';
+  const book = reader.current();
+  let list, counts = book?.counts || {};
+  if (tab === 'flagged') {
+    list = Object.keys(S.flags).sort((a, b) => S.flags[b].added - S.flags[a].added);
+    $('kanjiEmpty').textContent = list.length ? '' : 'Nothing flagged yet. Tap a kanji while reading and press Flag.';
+  } else {
+    list = Object.keys(counts);
+    list.sort(sort === 'count' ? (a, b) => counts[b] - counts[a] : (a, b) => easeKey(info(a)) - easeKey(info(b)));
+    $('kanjiEmpty').textContent = book ? (list.length ? `${list.length} kanji in "${book.name}"` : 'No kanji found.') : 'Open a book first.';
+  }
+  const g = $('kanjiGrid'); g.innerHTML = '';
+  for (const ch of list) {
+    const b = document.createElement('button');
+    b.className = 'cell' + (isFlagged(ch) ? ' flagged' : '');
+    b.innerHTML = `${isDue(ch) ? '<span class="due"></span>' : ''}${ch}<small>${tab === 'book' ? '×' + counts[ch] : (info(ch)?.meanings[0] || '').slice(0, 10)}</small>`;
+    b.onclick = () => openDetail(ch, S.flags[ch]?.ctx);
+    g.appendChild(b);
+  }
+}
+
+// ---------- detail ----------
+let detCh = null;
+function ctxHtml(ctx, ch, hide) {
+  const e = s => s.replace(/[&<>]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]));
+  return ctx ? e(ctx).split(ch).join(hide ? '<b>＿</b>' : `<b>${ch}</b>`) : '';
+}
+async function openDetail(ch, ctx) {
+  detCh = ch;
+  const i = info(ch);
+  $('dChar').textContent = ch;
+  $('dMeaning').textContent = i.meanings.join(', ') || '—';
+  $('dMeta').textContent = metaLine(i);
+  $('dOn').textContent = i.on.join('、 ') || '—';
+  $('dKun').textContent = i.kun.join('、 ') || '—';
+  $('dCtx').innerHTML = ctxHtml(ctx || S.flags[ch]?.ctx, ch);
+  setFlagBtn($('dFlag'), ch);
+  show('detail');
+  $('title').textContent = ch + ' — ' + (i.meanings[0] || '');
+  await loadStrokes();
+  if (detCh === ch) practice.animateInto($('dSvg'), strokePaths(ch));
+  $('dPractice').disabled = !strokePaths(ch);
+}
+$('dReplay').onclick = () => practice.animateInto($('dSvg'), strokePaths(detCh));
+$('dFlag').onclick = () => { toggleFlag(detCh, $('dCtx').textContent, reader.current()?.name); setFlagBtn($('dFlag'), detCh); reader.refreshMarks(); };
+$('dPractice').onclick = () => startSession([detCh], 'one');
+
+// ---------- study ----------
+function renderStudy() {
+  const due = dueList();
+  const total = Object.keys(S.flags).length;
+  $('sDue').textContent = due.length;
+  $('sStart').disabled = !due.length;
+  $('sAll').disabled = !total;
+  $('sInfo').textContent = total ? `${total} flagged kanji in total.` : 'Flag kanji while you read, then practise them here.';
+}
+$('sStart').onclick = () => startSession(dueList(), 'due');
+$('sAll').onclick = () => startSession(Object.keys(S.flags).sort(() => Math.random() - 0.5), 'all');
+
+let session = null; // { queue, pos, kind }
+async function startSession(queue, kind) {
+  await loadStrokes();
+  queue = queue.filter(strokePaths);
+  if (!queue.length) { say('No stroke data for these kanji.', 3000); return; }
+  session = { queue, pos: 0, kind };
+  show('practice');
+  nextCard(true);
+}
+function nextCard(first) {
+  if (!first) session.pos++;
+  if (session.pos >= session.queue.length) {
+    say(`Session done — ${session.queue.length} kanji practised.`, 3000);
+    stack.pop(); show(stack[stack.length - 1] || 'study', false);
+    return;
+  }
+  const ch = session.queue[session.pos];
+  const f = S.flags[ch];
+  session.mode = !f || f.reps === 0 || f.box === 0 ? 'trace' : 'recall';
+  runCard();
+}
+function runCard() {
+  const ch = session.queue[session.pos], i = info(ch), mode = session.mode;
+  $('pProgress').textContent = `${session.pos + 1} of ${session.queue.length}`;
+  $('pMeaning').textContent = i.meanings.slice(0, 3).join(', ');
+  $('pReading').textContent = readingLine(i);
+  $('pCtx').innerHTML = ctxHtml(S.flags[ch]?.ctx, ch, mode === 'recall');
+  $('pMode').textContent = mode === 'trace' ? `Trace  ${ch}` : 'From memory';
+  $('pNext').textContent = mode === 'trace' ? 'Now from memory ›' : 'Next ›';
+  practice.start(strokePaths(ch), mode, res => {
+    if (res.mode === 'recall' && S.flags[ch]) review(ch, res.mistakes, res.usedHelp);
+  });
+}
+$('pHint').onclick = () => practice.hint();
+$('pReveal').onclick = () => practice.reveal();
+$('pRestart').onclick = () => practice.restart();
+$('pAgain').onclick = () => runCard();
+$('pNext').onclick = () => {
+  if (session.mode === 'trace') { session.mode = 'recall'; runCard(); }
+  else nextCard();
+};
+
+// ---------- Anki export ----------
+$('exportAnki').onclick = e => {
+  e.preventDefault();
+  const rows = Object.entries(S.flags).map(([ch, f]) => {
+    const i = info(ch);
+    const back = [i.meanings.join(', '), 'on: ' + i.on.join('、'), 'kun: ' + i.kun.join('、'), f.ctx].filter(Boolean).join('<br>');
+    return `${ch}\t${back.replace(/\t|\n/g, ' ')}`;
+  });
+  if (!rows.length) { say('Nothing flagged yet.', 2500); return; }
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob(['#separator:tab\n#html:true\n' + rows.join('\n') + '\n'], { type: 'text/plain' }));
+  a.download = 'kanji_flagged.txt'; a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+};
+
+// ---------- boot ----------
+(async () => {
+  await loadDict();
+  show('library');
+  loadStrokes(); // warm up in background
+  if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js');
+})();

@@ -1,0 +1,146 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#1f2430">
+<title>Kanji Reader</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon-192.png">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header id="top">
+  <button id="backBtn" class="icon" aria-label="Back" hidden>‹</button>
+  <h1 id="title">Kanji Reader</h1>
+  <div id="topActions"></div>
+</header>
+
+<main>
+  <!-- Library -->
+  <section id="v-library" class="view">
+    <label class="big-btn">
+      <input type="file" id="fileInput" accept="application/pdf,.pdf" hidden>
+      ＋ Open a PDF
+    </label>
+    <ul id="bookList" class="list"></ul>
+    <p class="hint" id="libEmpty">Your PDFs stay on this phone. Open one to start reading.</p>
+  </section>
+
+  <!-- Reader -->
+  <section id="v-reader" class="view">
+    <div id="readerBar">
+      <button id="modeBtn" class="pill">Text view</button>
+      <span id="pageInfo"></span>
+      <button id="zoomOut" class="pill">−</button>
+      <button id="zoomIn" class="pill">＋</button>
+    </div>
+    <div id="pages"></div>
+    <div id="textView" hidden></div>
+    <div id="indexing" class="toast" hidden></div>
+  </section>
+
+  <!-- Kanji list -->
+  <section id="v-kanji" class="view">
+    <div class="tabs">
+      <button data-tab="flagged" class="tab on">Flagged</button>
+      <button data-tab="book" class="tab">In this book</button>
+    </div>
+    <div id="kanjiSort" class="sortbar" hidden>
+      Sort: <button data-sort="count" class="pill on">Most used</button>
+      <button data-sort="grade" class="pill">Easiest</button>
+    </div>
+    <div id="kanjiGrid" class="grid"></div>
+    <p class="hint" id="kanjiEmpty"></p>
+  </section>
+
+  <!-- Kanji detail -->
+  <section id="v-detail" class="view">
+    <div class="detail-head">
+      <div id="dChar" class="d-char"></div>
+      <div>
+        <div id="dMeaning" class="d-meaning"></div>
+        <div id="dMeta" class="d-meta"></div>
+      </div>
+    </div>
+    <div class="readings">
+      <div><span class="tag">on</span> <span id="dOn"></span></div>
+      <div><span class="tag">kun</span> <span id="dKun"></span></div>
+    </div>
+    <div id="dCtx" class="ctx"></div>
+    <div class="stroke-box">
+      <svg id="dSvg" viewBox="0 0 109 109"></svg>
+      <button id="dReplay" class="pill">▶ Stroke order</button>
+    </div>
+    <div class="row">
+      <button id="dFlag" class="btn"></button>
+      <button id="dPractice" class="btn primary">✎ Practice drawing</button>
+    </div>
+  </section>
+
+  <!-- Study home -->
+  <section id="v-study" class="view">
+    <div class="study-card">
+      <div id="sDue" class="big-num">0</div>
+      <div>kanji due for practice</div>
+      <button id="sStart" class="btn primary wide">Start practice</button>
+      <button id="sAll" class="btn wide">Practice all flagged</button>
+    </div>
+    <p class="hint" id="sInfo"></p>
+    <div class="settings">
+      <a href="#" id="exportAnki">Export flagged kanji for Anki</a>
+      <div class="credits">Build <span id="buildNo"></span> · Kanji data: <a href="https://www.edrdg.org/wiki/index.php/KANJIDIC_Project" target="_blank" rel="noopener">KANJIDIC2</a> (EDRDG, CC BY-SA 4.0) and <a href="https://kanjivg.tagaini.net" target="_blank" rel="noopener">KanjiVG</a> (Ulrich Apel, CC BY-SA 3.0). PDF rendering: pdf.js (Apache 2.0).</div>
+    </div>
+  </section>
+
+  <!-- Practice -->
+  <section id="v-practice" class="view">
+    <div id="pProgress" class="p-progress"></div>
+    <div class="p-prompt">
+      <div id="pMeaning" class="d-meaning"></div>
+      <div id="pReading" class="d-meta"></div>
+      <div id="pCtx" class="ctx small"></div>
+    </div>
+    <div id="pMode" class="p-mode"></div>
+    <div class="canvas-wrap">
+      <svg id="pGuide" viewBox="0 0 109 109"></svg>
+      <canvas id="pCanvas"></canvas>
+    </div>
+    <div id="pMsg" class="p-msg"></div>
+    <div class="row" id="pButtons">
+      <button id="pHint" class="btn">Hint</button>
+      <button id="pReveal" class="btn">Show me</button>
+      <button id="pRestart" class="btn">Restart</button>
+    </div>
+    <div class="row" id="pDone" hidden>
+      <button id="pAgain" class="btn">Draw again</button>
+      <button id="pNext" class="btn primary">Next ›</button>
+    </div>
+  </section>
+</main>
+
+<nav id="nav">
+  <button data-view="library" class="on"><span>📚</span>Library</button>
+  <button data-view="reader"><span>📖</span>Read</button>
+  <button data-view="kanji"><span>漢</span>Kanji</button>
+  <button data-view="study"><span>✎</span>Study</button>
+</nav>
+
+<!-- Tap popup -->
+<div id="popup" hidden>
+  <div class="pop-row">
+    <div id="popChar" class="pop-char"></div>
+    <div class="pop-info">
+      <div id="popMeaning" class="d-meaning"></div>
+      <div id="popRead" class="d-meta"></div>
+    </div>
+  </div>
+  <div class="row">
+    <button id="popFlag" class="btn"></button>
+    <button id="popMore" class="btn">Details</button>
+  </div>
+</div>
+
+<script type="module" src="app.js"></script>
+</body>
+</html>
