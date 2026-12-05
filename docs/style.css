@@ -238,3 +238,31 @@ h2.sec { font-size: 13px; text-transform: uppercase; letter-spacing: .06em; colo
 .card .row { display: flex; gap: 4px; align-items: center; }
 .card .lvlPick { flex: 1; min-width: 0; max-width: none; font-size: 12px; padding: 4px 2px; }
 .card .btn.danger { padding: 4px 8px; font-size: 13px; }
+/* translate panel */
+#trPanel {
+  position: fixed; left: 8px; right: 8px; bottom: 70px; z-index: 35; max-height: 62vh; overflow-y: auto;
+  background: var(--surface); border: 1px solid var(--line); border-radius: 16px; padding: 10px 12px 12px;
+  box-shadow: 0 8px 30px rgba(0,0,0,.3);
+}
+.tr-head { display: flex; align-items: center; }
+.tr-title { flex: 1; font-weight: 700; color: var(--muted); font-size: 13px; }
+.tr-jp { font-size: 20px; line-height: 1.6; font-family: "Noto Serif JP", serif; margin: 2px 0 10px; word-break: break-all; }
+.tr-tabs { display: flex; gap: 6px; margin-bottom: 10px; }
+.trtab { flex: 1; padding: 7px; border: 1px solid var(--line); background: var(--surface); color: var(--ink); border-radius: 10px; font-weight: 600; }
+.trtab.on { background: var(--ink); color: var(--bg); }
+.tr-en { font-size: 18px; line-height: 1.45; }
+.tr-note, .tr-wait { color: var(--muted); font-size: 13px; margin-top: 6px; }
+.tr-err { color: var(--bad); font-size: 14px; }
+.tr-w { display: flex; gap: 12px; padding: 7px 0; border-top: 1px solid var(--line); align-items: baseline; }
+.tr-w:first-child { border-top: 0; }
+.tr-w .w { flex: 0 0 auto; min-width: 3.2em; font-size: 20px; font-family: "Noto Serif JP", serif; }
+.tr-w .w .r, .tr-w .g .r { display: block; font-size: 12px; color: var(--muted); font-family: inherit; }
+.tr-w .g .r { display: inline; margin-left: 4px; }
+.tr-w .g { flex: 1; min-width: 0; font-size: 15px; }
+.tr-w .g .b { font-weight: 700; font-family: "Noto Serif JP", serif; }
+.tr-w .g .why { display: inline-block; font-size: 12px; color: var(--accent); margin-left: 4px; }
+.tr-w.gr .w, .tr-w.gr .g { color: var(--muted); }
+.tr-w.unk .g { color: var(--muted); font-style: italic; }
+#trSelBtn { position: fixed; left: 50%; transform: translateX(-50%); bottom: 82px; z-index: 40; background: var(--accent); color: var(--accent-ink); border-color: var(--accent); font-weight: 700; padding: 10px 18px; box-shadow: 0 4px 16px rgba(0,0,0,.3); }
+.ocr-tr { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
+.tr-w .g .alt { font-size: 12px; color: var(--muted); }

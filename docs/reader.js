@@ -5,6 +5,7 @@ import * as pdfjsLib from './lib/pdfjs/pdf.min.mjs';
 import { isKanji } from './kanji.js';
 import { isFlagged, S, save } from './store.js';
 import * as ocr from './ocr.js';
+import * as tr from './translate.js';
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = './lib/pdfjs/pdf.worker.min.mjs';
 
@@ -160,7 +161,7 @@ export function close() {
   observer?.disconnect(); observer = null;
   rendered.clear(); pageEls = []; pageData = [];
   pagesEl.innerHTML = ''; textEl.innerHTML = ''; tapMark = null;
-  ocr.hidePanel(); setBoxMode(false);
+  ocr.hidePanel(); tr.hide(); setBoxMode(false);
   src?.destroy(); src = null; book = null;
 }
 
@@ -424,8 +425,17 @@ function attachBoxDrag(i, el) {
     if (Math.abs(p.x - a.x) * p.s < 12 || Math.abs(p.y - a.y) * p.s < 12) return;
     el._dragged = true;
     setBoxMode(false);
-    await extract(i);
-    readRegion(i, { x: Math.min(a.x, p.x), y: Math.min(a.y, p.y), w: Math.abs(p.x - a.x), h: Math.abs(p.y - a.y) });
+    const d = await extract(i);
+    const r = { x: Math.min(a.x, p.x), y: Math.min(a.y, p.y), w: Math.abs(p.x - a.x), h: Math.abs(p.y - a.y) };
+    if (hasText(d)) {   // the page has its own text: translate what is inside the box
+      const inside = d.boxes.filter(b => b.at >= 0 && b.x + b.w / 2 >= r.x && b.x + b.w / 2 <= r.x + r.w && b.y + b.h / 2 >= r.y && b.y + b.h / 2 <= r.y + r.h);
+      // drop furigana: characters much smaller than the biggest text in the box
+      const big = Math.max(0, ...inside.map(b => Math.min(b.w, b.h)));
+      const text = inside.filter(b => Math.min(b.w, b.h) >= big * 0.65).sort((m, n) => m.at - n.at).map(b => b.ch).join('');
+      if (text.trim()) { ocr.hidePanel(); tr.open(text); }
+      return;
+    }
+    readRegion(i, r);
   });
   el.addEventListener('pointercancel', () => { start = null; band.hidden = true; });
 }

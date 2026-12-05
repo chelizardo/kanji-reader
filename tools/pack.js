@@ -45,7 +45,10 @@ console.log('stroke count mismatches (dic vs vg):',
   Object.keys(strokes).filter(k => kanji[k][3] && kanji[k][3] !== strokes[k].length).length);
 
 // ---- JMdict common words (jmdict-simplified, English) ----
-// words.json: [[written form, reading, definition, usuallyKana(0/1)], ...] for words containing kanji
+// words.json: [[written form, reading, definition, usuallyKana(0/1), class], ...] for words containing kanji
+// class: how the word conjugates, for the translator ('v1' ichidan, 'v5' godan, 'vk' 来る, 'vs' する, 'adj' i-adjective; space-separated; '' = doesn't)
+const wordClass = senses => [...new Set(senses.flatMap(s => s.partOfSpeech).map(p =>
+  /^v1/.test(p) ? 'v1' : /^v5/.test(p) ? 'v5' : p === 'vk' ? 'vk' : /^vs-[is]$/.test(p) ? 'vs' : /^adj-ix?$/.test(p) ? 'adj' : '').filter(Boolean))].join(' ');
 const jmFile = fs.readdirSync(raw).find(f => /^jmdict-eng-common.*\.json$/.test(f));
 if (jmFile) {
   const jm = JSON.parse(fs.readFileSync(path.join(raw, jmFile), 'utf8'));
@@ -57,7 +60,7 @@ if (jmFile) {
     const senses = w.sense.filter(s => s.appliesToKanji.includes('*') || s.appliesToKanji.includes(k.text)).slice(0, 3);
     const def = senses.map(s => s.gloss.slice(0, 3).map(g => g.text).join(', ')).join('; ');
     if (!def) continue;
-    words.push([k.text, kana ? kana.text : '', def, senses[0] && senses[0].misc.includes('uk') ? 1 : 0]);
+    words.push([k.text, kana ? kana.text : '', def, senses[0] && senses[0].misc.includes('uk') ? 1 : 0, wordClass(senses)]);
   }
   fs.writeFileSync(path.join(out, 'words.json'), JSON.stringify(words));
   console.log('words', words.length, sz('words.json'));

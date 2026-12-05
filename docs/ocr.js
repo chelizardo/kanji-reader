@@ -1,6 +1,7 @@
 // Reading Japanese text from pictures (manga pages, scans, photos) with Tesseract, on the phone.
 import { isKanji } from './kanji.js';
 import { isFlagged } from './store.js';
+import * as tr from './translate.js';
 
 const base = new URL('./lib/tesseract/', location.href).href;
 let libP = null;
@@ -109,24 +110,26 @@ export function findBubble(cv, px, py) {
 const panel = document.createElement('div');
 panel.id = 'ocrPanel'; panel.hidden = true;
 panel.innerHTML = `<div class="ocr-head"><span class="ocr-status"></span>
-  <button class="pill ocr-flip" hidden>⟲ Other direction</button><button class="icon ocr-close" aria-label="Close">×</button></div>
+  <button class="pill ocr-tr" hidden>⇄ Translate</button><button class="pill ocr-flip" hidden>⟲ Other direction</button><button class="icon ocr-close" aria-label="Close">×</button></div>
   <div class="ocr-text"></div>`;
 document.body.appendChild(panel);
 const statusEl = panel.querySelector('.ocr-status'), textEl = panel.querySelector('.ocr-text'), flipBtn = panel.querySelector('.ocr-flip');
 panel.querySelector('.ocr-close').onclick = () => hidePanel();
+const trBtn = panel.querySelector('.ocr-tr');
+trBtn.onclick = () => tr.open(curText);
 let tapCb = null, curText = '';
 
 export function hidePanel() { panel.hidden = true; }
 export function showStatus(msg, isError) {
-  panel.hidden = false; flipBtn.hidden = true;
+  panel.hidden = false; flipBtn.hidden = true; trBtn.hidden = true;
   statusEl.textContent = msg; statusEl.classList.toggle('err', !!isError);
   textEl.innerHTML = '';
 }
 const esc = s => s.replace(/[&<>]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]));
 export function showResult(text, onTap, onFlip) {
   panel.hidden = false; curText = text; tapCb = onTap;
-  statusEl.textContent = 'Tap a kanji'; statusEl.classList.remove('err');
-  flipBtn.hidden = !onFlip; flipBtn.onclick = onFlip || null;
+  statusEl.textContent = 'Tap a kanji, or select words'; statusEl.classList.remove('err');
+  flipBtn.hidden = !onFlip; flipBtn.onclick = onFlip || null; trBtn.hidden = false;
   let html = '';
   for (const ch of text) html += isKanji(ch) ? `<span class="k${isFlagged(ch) ? ' f' : ''}">${ch}</span>` : esc(ch);
   textEl.innerHTML = html;

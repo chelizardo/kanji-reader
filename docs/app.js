@@ -1,10 +1,11 @@
 import { books, S, save, isFlagged, toggleFlag, dueList, isDue, review } from './store.js';
 import { loadDict, loadStrokes, loadWords, wordsFor, info, metaLine, readingLine, strokePaths, easeKey } from './kanji.js';
 import * as reader from './reader.js';
+import * as tr from './translate.js';
 import * as practice from './practice.js';
 import { tadokuLevel } from './tadoku.js';
 
-export const BUILD = 14;
+export const BUILD = 15;
 const $ = id => document.getElementById(id);
 $('buildNo').textContent = $('buildNoLib').textContent = BUILD;
 
@@ -20,6 +21,7 @@ function show(v, push = true) {
   $('backBtn').hidden = stack.length < 2;
   $('title').textContent = v === 'reader' && reader.current() ? reader.current().name : TITLES[v];
   hidePopup();
+  if (v !== 'reader') tr.hide();
   if (v === 'library') renderLibrary();
   if (v === 'kanji') renderKanji();
   if (v === 'study') renderStudy();
@@ -215,12 +217,14 @@ function onTap(ch, ctx) {
   $('popMeaning').textContent = i.meanings.slice(0, 4).join(', ') || '—';
   $('popRead').textContent = readingLine(i);
   setFlagBtn($('popFlag'), ch);
+  $('popSent').hidden = !popCtx;
   $('popup').hidden = false;
 }
 function hidePopup() { $('popup').hidden = true; if (popCh) reader.clearTap(); popCh = null; }
 function setFlagBtn(btn, ch) { btn.textContent = isFlagged(ch) ? '★ Flagged' : '☆ Flag to learn'; btn.classList.toggle('primary', !isFlagged(ch)); }
 $('popFlag').onclick = () => { toggleFlag(popCh, popCtx, reader.current()?.name); setFlagBtn($('popFlag'), popCh); reader.refreshMarks(); };
 $('popMore').onclick = () => { const c = popCh, x = popCtx; hidePopup(); openDetail(c, x); };
+$('popSent').onclick = () => { const x = popCtx; hidePopup(); tr.open(x); };
 
 // ---------- kanji list ----------
 let tab = 'flagged', sort = 'count';

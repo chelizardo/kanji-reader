@@ -1,13 +1,13 @@
 // Offline cache. Bump VERSION with every build so phones pick up the new app.
-const VERSION = 'kr-build-14';
+const VERSION = 'kr-build-15';
 // Small files: cached before the app counts as installed (keeps first install fast).
 const SHELL = [
-  './', 'index.html', 'style.css', 'app.js', 'store.js', 'kanji.js', 'reader.js', 'practice.js', 'ocr.js', 'tadoku.js',
+  './', 'index.html', 'style.css', 'app.js', 'store.js', 'kanji.js', 'reader.js', 'practice.js', 'ocr.js', 'tadoku.js', 'translate.js',
   'manifest.webmanifest', 'icons/icon-192.png', 'icons/icon-512.png',
 ];
 // Big files (~10 MB): fetched in the background afterwards; the app also caches them as it uses them.
 const BIG = [
-  'data/kanji.json', 'data/strokes.json', 'data/words.json',
+  'data/kanji.json', 'data/strokes.json', 'data/words.json', 'data/kana-words.json',
   'lib/pdfjs/pdf.min.mjs', 'lib/pdfjs/pdf.worker.min.mjs',
 ];
 self.addEventListener('install', e => {
