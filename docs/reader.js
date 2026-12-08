@@ -22,7 +22,32 @@ export const _pageData = () => pageData; // for testing
 export const _src = () => src;           // for testing
 
 // ---------- sources ----------
+// Scanned books often carry an invisible text layer made by someone's text reader, usually garbled
+// (Che's Yotsubato). It is drawn in render mode 3 (invisible); real text never is. Look at the first
+// pages that have text: if all of their text is invisible, the book is a scan.
+async function isScan(doc) {
+  const { OPS } = pdfjsLib, SHOW = new Set([OPS.showText, OPS.showSpacedText, OPS.nextLineShowText, OPS.nextLineSetSpacingShowText]);
+  let checked = 0;
+  for (let p = 1; p <= doc.numPages && checked < 4 && p <= 12; p++) {
+    const page = await doc.getPage(p);
+    if (!(await page.getTextContent()).items.some(it => it.str.trim())) continue;
+    const ops = await page.getOperatorList();
+    let mode = 0, visible = 0, hidden = 0;
+    const stack = [];
+    ops.fnArray.forEach((fn, k) => {
+      if (fn === OPS.save) stack.push(mode);
+      else if (fn === OPS.restore) mode = stack.pop() ?? 0;
+      else if (fn === OPS.setTextRenderingMode) mode = ops.argsArray[k][0];
+      else if (SHOW.has(fn)) { if (mode === 3 || mode === 7) hidden++; else visible++; }
+    });
+    if (visible) return false;
+    if (hidden) checked++;
+  }
+  return checked > 0;
+}
+
 async function pdfSource(blob) {
+  let scanP = null;
   const data = new Uint8Array(await blob.arrayBuffer());
   const doc = await pdfjsLib.getDocument({
     data, cMapUrl: './lib/pdfjs/cmaps/', cMapPacked: true, standardFontDataUrl: './lib/pdfjs/standard_fonts/',
@@ -43,7 +68,12 @@ async function pdfSource(blob) {
       await page.render({ canvasContext: cv.getContext('2d'), viewport: vp }).promise;
       return cv;
     },
-    async text(i) { return extractPdf(doc, i); },
+    async text(i) {
+      // a scan whose only text is an invisible layer (often junk): treat its pages as pictures
+      scanP ||= isScan(doc);
+      if (await scanP) { const v = (await doc.getPage(i + 1)).getViewport({ scale: 1 }); return { boxes: [], str: '', lines: [], w: v.width, h: v.height }; }
+      return extractPdf(doc, i);
+    },
     destroy() { doc.destroy(); },
   };
 }
@@ -314,7 +344,7 @@ async function renderPage(i) {
 const readQueue = [];
 let pageReading = false;
 function queueRead(i) {
-  if (book.pageText?.[i] || readQueue.includes(i)) return;
+  if (book.pageText?.[i] || readQueue.includes(i) || book.orient === 'vertical') return;   // whole pages read horizontal text only
   readQueue.push(i); pumpReads();
 }
 async function pumpReads() {
@@ -454,7 +484,9 @@ async function tapPage(i, el, e) {
     tapMark = null; if (prev) drawMarks(prev.page); onTap(null);
     if (!d.picture) return;
     // a bubble already read: highlight its text again
-    const prevRead = (book.ocr[i] || []).find(o => o.chars && x >= o.x && x <= o.x + o.w && y >= o.y && y <= o.y + o.h);
+    // (on its text, not anywhere in the area that was read)
+    const near = 10 / s, inText = o => o.chars.some(c => x >= c.x - near && x <= c.x + c.w + near && y >= c.y - near && y <= c.y + c.h + near);
+    const prevRead = (book.ocr[i] || []).find(o => o.chars?.length && inText(o));
     if (prevRead) {
       const atOf = c => d.boxes.find(b => b.x === c.x && b.y === c.y && b.ch === c.ch)?.at;
       const a = atOf(prevRead.chars[0]), z = atOf(prevRead.chars[prevRead.chars.length - 1]);
@@ -465,7 +497,7 @@ async function tapPage(i, el, e) {
     const cv = el.querySelector('canvas');
     const k = cv.width / d.w;   // canvas pixels per page unit
     const r = ocr.findBubble(cv, x * k, y * k);
-    return readRegion(i, { x: r.x / k, y: r.y / k, w: r.w / k, h: r.h / k });
+    return readRegion(i, { x: r.x / k, y: r.y / k, w: r.w / k, h: r.h / k }, r.guessed);
   }
   tapMark = { page: i, box: best };
   if (prev && prev.page !== i) drawMarks(prev.page);
@@ -475,7 +507,7 @@ async function tapPage(i, el, e) {
 
 // ---------- reading text from the picture ----------
 let reading = null; // { page, rect }
-async function readRegion(i, rect, forceVertical) {
+async function readRegion(i, rect, guessed) {
   const d = pageData[i];
   rect = clampRect(rect, d.w, d.h);
   if (rect.w < 4 || rect.h < 4) return;
@@ -485,10 +517,15 @@ async function readRegion(i, rect, forceVertical) {
     // render the region sharply: aim for ~1500 px on the long side
     const scale = Math.min(6, Math.max(1, 1500 / Math.max(rect.w, rect.h)));
     const crop = await src.crop(i, rect, scale);
-    const vertical = forceVertical ?? rect.h > rect.w * 1.15;
+    const { vertical, rtl } = direction(rect);
     const lines = (await ocr.readLayout(crop, { vertical }))
-      .filter(l => jaShare(l.chars) >= 0.5)
+      // no bubble outline under the finger: the read is often the drawing, so keep only sure lines
+      .filter(l => jaShare(l.chars) >= 0.5 && (!guessed || (l.conf >= 75 && l.chars.filter(c => JA.test(c.ch) && c.ch !== 'ー').length >= 3)))
       .map(l => l.chars.map(c => ({ ch: c.ch, x: rect.x + c.x / scale, y: rect.y + c.y / scale, w: c.w / scale, h: c.h / scale })));
+    // reading order of the lines (columns), and of the characters in a right-to-left horizontal line
+    const mid = l => l.reduce((t, c) => t + c.x + c.w / 2, 0) / l.length;
+    if (vertical) lines.sort((a, b) => rtl ? mid(b) - mid(a) : mid(a) - mid(b));
+    else if (rtl) lines.forEach(l => l.reverse());
     const chars = lines.flat();
     if (!chars.length) { note('No Japanese text found there. Try tapping closer to the middle of the bubble.', 3500); return; }
     const text = chars.map(c => c.ch).join('');
@@ -508,6 +545,29 @@ const clampRect = (r, W, H) => {
   const x = Math.max(0, r.x), y = Math.max(0, r.y);
   return { x, y, w: Math.min(W, r.x + r.w) - x, h: Math.min(H, r.y + r.h) - y };
 };
+// ---------- text direction (per book): how text in pictures is read ----------
+// orient: 'auto' | 'horizontal' | 'vertical'; order: 'auto' | 'ltr' | 'rtl'
+export const textDir = () => ({ orient: book?.orient || 'auto', order: book?.order || 'auto' });
+function direction(rect) {
+  const { orient, order } = textDir();
+  const vertical = orient === 'vertical' || (orient === 'auto' && rect.h > rect.w * 1.15);
+  const rtl = order === 'rtl' || (order === 'auto' && vertical);   // Japanese: vertical columns run right to left
+  return { vertical, rtl };
+}
+// change it, and read this book's pictures again the new way
+export function setTextDir(patch) {
+  if (!book) return;
+  Object.assign(book, patch);
+  for (const list of Object.values(book.ocr || {})) for (const o of list) removeFromBook(o.text);
+  for (const pt of Object.values(book.pageText || {})) for (const l of pt.lines) removeFromBook(l.map(c => c.ch).join(''));
+  book.ocr = {}; book.pageText = {};
+  getSelection().removeAllRanges();
+  readQueue.length = 0;
+  pageData.forEach((d, i) => { if (d?.picture) pageData[i] = undefined; });
+  onBookChange?.(book);
+  for (const i of rendered) extract(i).then(() => { drawMarks(i); textLayer(i); if (pageData[i].picture) queueRead(i); });
+}
+
 function addToBook(text) {
   book.counts ||= {};
   for (const ch of text) if (isKanji(ch)) book.counts[ch] = (book.counts[ch] || 0) + 1;

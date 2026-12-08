@@ -281,3 +281,10 @@ h2.sec { font-size: 13px; text-transform: uppercase; letter-spacing: .06em; colo
 .page .tl { position: absolute; inset: 0; line-height: 1; -webkit-user-select: text; user-select: text; }
 .page .tl span { position: absolute; color: transparent; white-space: pre; line-height: 1; font-family: sans-serif; transform-origin: 0 0; cursor: text; }
 .page .tl span::selection { background: rgba(249,115,22,.45); color: transparent; }
+/* text direction menu */
+#dirMenu { position: fixed; right: 10px; top: calc(env(safe-area-inset-top) + 104px); z-index: 40; min-width: 210px;
+  background: var(--surface); border: 1px solid var(--line); border-radius: 14px; padding: 6px 0; box-shadow: 0 8px 30px rgba(0,0,0,.3); }
+#dirMenu .dm-h { font-size: 12px; color: var(--muted); padding: 8px 14px 4px; font-weight: 700; }
+#dirMenu button { display: block; width: 100%; text-align: left; background: none; border: 0; color: var(--ink); font: inherit; font-size: 16px; padding: 9px 14px 9px 38px; position: relative; }
+#dirMenu button.on::before { content: '✓'; position: absolute; left: 14px; color: var(--accent); font-weight: 700; }
+#dirMenu .dm-note { font-size: 12px; color: var(--muted); padding: 8px 14px 4px; border-top: 1px solid var(--line); margin-top: 4px; }

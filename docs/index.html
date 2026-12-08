@@ -37,11 +37,23 @@
     <div id="readerBar">
       <button id="modeBtn" class="pill">Text view</button>
       <span id="pageInfo"></span>
+      <button id="dirBtn" class="pill" aria-haspopup="true">⇅ Text</button>
       <button id="zoomOut" class="pill">−</button>
       <button id="zoomIn" class="pill">＋</button>
     </div>
     <div id="pages"></div>
     <div id="textView" hidden></div>
+    <div id="dirMenu" hidden>
+      <div class="dm-h">Text direction in pictures</div>
+      <button data-orient="auto">Auto (guess)</button>
+      <button data-orient="horizontal">Horizontal</button>
+      <button data-orient="vertical">Vertical</button>
+      <div class="dm-h">Reading order</div>
+      <button data-order="auto">Auto (guess)</button>
+      <button data-order="ltr">Left to right</button>
+      <button data-order="rtl">Right to left</button>
+      <div class="dm-note">Changing this reads this book's pictures again.</div>
+    </div>
     <div id="indexing" class="toast" hidden></div>
   </section>
 

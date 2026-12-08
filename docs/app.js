@@ -5,7 +5,8 @@ import * as tr from './translate.js';
 import * as practice from './practice.js';
 import { tadokuLevel } from './tadoku.js';
 
-export const BUILD = 19;
+export const BUILD = 20;
+const INDEX_V = 2;
 const $ = id => document.getElementById(id);
 $('buildNo').textContent = $('buildNoLib').textContent = BUILD;
 
@@ -71,7 +72,7 @@ async function addFiles(e) {
     if (recs.length > 1) say(`Adding ${++i} of ${recs.length}…`);
     Object.assign(rec, { page: 1, added: Date.now(), counts: null });
     const old = await books.get(rec.id);
-    if (old) Object.assign(rec, { page: old.page, counts: old.counts, added: old.added, opened: old.opened, text: old.text, ocr: old.ocr, textPages: old.textPages, textMode: old.textMode, level: old.level, thumb: old.thumb });
+    if (old) Object.assign(rec, { page: old.page, counts: old.counts, added: old.added, opened: old.opened, text: old.text, ocr: old.ocr, pageText: old.pageText, indexV: old.indexV, textPages: old.textPages, textMode: old.textMode, level: old.level, thumb: old.thumb });
     try { await books.put(rec); }
     catch (err) { say(`Phone storage is full — added ${i - 1} of ${recs.length} books.`, 6000); renderLibrary(); return; }
   }
@@ -187,8 +188,9 @@ async function openBook(rec) {
   finally { opening = false; }
   rec.opened = Date.now(); S.lastBook = rec.id; save();
   books.put(rec);
-  if (!rec.counts || rec.text == null) {
-    Object.assign(rec, await reader.index((i, n) => say(`Finding kanji… page ${i} of ${n}`)));
+  // INDEX_V: bump to re-count every book once (2 = scans' invisible junk text no longer counted)
+  if (!rec.counts || rec.text == null || rec.indexV !== INDEX_V) {
+    Object.assign(rec, await reader.index((i, n) => say(`Finding kanji… page ${i} of ${n}`)), { indexV: INDEX_V });
     books.put(rec);
     const n = Object.keys(rec.counts).length;
     say(rec.textPages ? `${n} different kanji in this book. Tap any of them.`
@@ -204,6 +206,21 @@ let pageSaveT = null;
 reader.setPageListener(b => { clearTimeout(pageSaveT); pageSaveT = setTimeout(() => books.put(b), 800); });
 $('modeBtn').onclick = () => { hidePopup(); reader.toggleMode(); };
 $('zoomIn').onclick = () => reader.zoom(1);
+// text direction menu (check marks show this book's choice)
+function renderDirMenu() {
+  const d = reader.textDir();
+  document.querySelectorAll('#dirMenu [data-orient]').forEach(b => b.classList.toggle('on', b.dataset.orient === d.orient));
+  document.querySelectorAll('#dirMenu [data-order]').forEach(b => b.classList.toggle('on', b.dataset.order === d.order));
+}
+$('dirBtn').onclick = e => { e.stopPropagation(); hidePopup(); renderDirMenu(); $('dirMenu').hidden = !$('dirMenu').hidden; };
+document.querySelectorAll('#dirMenu [data-orient], #dirMenu [data-order]').forEach(b => (b.onclick = e => {
+  e.stopPropagation();
+  const patch = b.dataset.orient ? { orient: b.dataset.orient } : { order: b.dataset.order };
+  const d = reader.textDir();
+  if ((patch.orient ?? d.orient) === d.orient && (patch.order ?? d.order) === d.order) return;
+  reader.setTextDir(patch); renderDirMenu();
+}));
+document.addEventListener('click', e => { if (!e.target.closest('#dirMenu')) $('dirMenu').hidden = true; });
 $('zoomOut').onclick = () => reader.zoom(-1);
 
 // ---------- tap popup ----------
