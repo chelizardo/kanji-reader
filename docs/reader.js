@@ -16,7 +16,6 @@ let src = null, book = null, onTap = null;
 let pageEls = [], pageData = [];   // pageData[i] = { boxes, str, lines, w, h } once extracted
 let observer = null, rendered = new Set(), renderGen = 0;
 let tapMark = null;                // { page, box }
-let boxMode = false;
 
 export const current = () => book;
 export const _pageData = () => pageData; // for testing
@@ -161,7 +160,7 @@ export function close() {
   observer?.disconnect(); observer = null;
   rendered.clear(); pageEls = []; pageData = [];
   pagesEl.innerHTML = ''; textEl.innerHTML = ''; tapMark = null;
-  ocr.hidePanel(); tr.hide(); setBoxMode(false);
+  ocr.hidePanel(); tr.hide();
   src?.destroy(); src = null; book = null;
 }
 
@@ -251,13 +250,12 @@ async function layoutPages() {
     const el = document.createElement('div');
     el.className = 'page'; el.dataset.i = i;
     el.style.width = W + 'px'; el.style.height = Math.round(W * ratio) + 'px';
-    el.innerHTML = '<canvas></canvas><div class="marks"></div><div class="tl"></div><div class="band" hidden></div>';
+    el.innerHTML = '<canvas></canvas><div class="marks"></div><div class="tl"></div>';
     el.addEventListener('click', e => {
       // a finished text selection is not a tap
-      if (!getSelection().isCollapsed) { el._dragged = false; return; }
-      if (!boxMode && !el._dragged) tapPage(i, el, e); el._dragged = false;
+      if (!getSelection().isCollapsed) return;
+      tapPage(i, el, e);
     });
-    attachBoxDrag(i, el);
     pagesEl.appendChild(el); pageEls.push(el);
   }
   observer = new IntersectionObserver(entries => {
@@ -385,7 +383,7 @@ async function readRegion(i, rect, forceVertical) {
     const crop = await src.crop(i, rect, scale);
     const vertical = forceVertical ?? rect.h > rect.w * 1.15;
     const text = await ocr.recognize(crop, vertical);
-    if (!text) { ocr.showStatus('No Japanese text found there. Try dragging a box with ▢ Box.', true); return; }
+    if (!text) { ocr.showStatus('No Japanese text found there. Try tapping closer to the middle of the bubble.', true); return; }
     const entry = { ...rect, text, vertical };
     (book.ocr[i] ||= []).push(entry);
     addToBook(text);
@@ -417,47 +415,6 @@ function removeFromBook(text) {
   onBookChange?.(book);
 }
 
-// Box mode: drag a rectangle over any text
-export function setBoxMode(on) {
-  boxMode = on;
-  pagesEl.classList.toggle('boxing', on);
-  $('boxBtn')?.classList.toggle('on', on);
-}
-export const toggleBoxMode = () => setBoxMode(!boxMode);
-function attachBoxDrag(i, el) {
-  let start = null;
-  const band = el.querySelector('.band');
-  el.addEventListener('pointerdown', e => {
-    if (!boxMode) return;
-    start = pagePoint(i, el, e);
-    try { el.setPointerCapture(e.pointerId); } catch {}
-  });
-  el.addEventListener('pointermove', e => {
-    if (!start) return;
-    const p = pagePoint(i, el, e), s = p.s;
-    Object.assign(band.style, { left: Math.min(start.x, p.x) * s + 'px', top: Math.min(start.y, p.y) * s + 'px', width: Math.abs(p.x - start.x) * s + 'px', height: Math.abs(p.y - start.y) * s + 'px' });
-    band.hidden = false;
-  });
-  el.addEventListener('pointerup', async e => {
-    if (!start) return;
-    const p = pagePoint(i, el, e), a = start; start = null; band.hidden = true;
-    if (Math.abs(p.x - a.x) * p.s < 12 || Math.abs(p.y - a.y) * p.s < 12) return;
-    el._dragged = true;
-    setBoxMode(false);
-    const d = await extract(i);
-    const r = { x: Math.min(a.x, p.x), y: Math.min(a.y, p.y), w: Math.abs(p.x - a.x), h: Math.abs(p.y - a.y) };
-    if (hasText(d)) {   // the page has its own text: translate what is inside the box
-      const inside = d.boxes.filter(b => b.at >= 0 && b.x + b.w / 2 >= r.x && b.x + b.w / 2 <= r.x + r.w && b.y + b.h / 2 >= r.y && b.y + b.h / 2 <= r.y + r.h);
-      // drop furigana: characters much smaller than the biggest text in the box
-      const big = Math.max(0, ...inside.map(b => Math.min(b.w, b.h)));
-      const text = inside.filter(b => Math.min(b.w, b.h) >= big * 0.65).sort((m, n) => m.at - n.at).map(b => b.ch).join('');
-      if (text.trim()) { ocr.hidePanel(); tr.open(text); }
-      return;
-    }
-    readRegion(i, r);
-  });
-  el.addEventListener('pointercancel', () => { start = null; band.hidden = true; });
-}
 
 export function clearTap() {
   const prev = tapMark; tapMark = null;
@@ -528,7 +485,7 @@ async function showText(progress) {
       for (const o of book.ocr[i] || []) html += `<p class="ocr">${wrapKanji(o.text)}</p>`;
     }
     textEl.innerHTML = html.replace(/(<div class="pg">Page \d+<\/div>)+$/, '') ||
-      '<p class="hint">No text yet. In page view, tap a speech bubble (or drag a box with ▢ Box) to read text from the picture.</p>';
+      '<p class="hint">No text yet. In page view, tap a speech bubble to read text from the picture.</p>';
   }
 }
 textEl.addEventListener('click', e => {

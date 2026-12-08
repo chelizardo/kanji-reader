@@ -5,7 +5,7 @@ import * as tr from './translate.js';
 import * as practice from './practice.js';
 import { tadokuLevel } from './tadoku.js';
 
-export const BUILD = 16;
+export const BUILD = 17;
 const $ = id => document.getElementById(id);
 $('buildNo').textContent = $('buildNoLib').textContent = BUILD;
 
@@ -192,7 +192,7 @@ async function openBook(rec) {
     books.put(rec);
     const n = Object.keys(rec.counts).length;
     say(rec.textPages ? `${n} different kanji in this book. Tap any of them.`
-      : 'These pages are pictures: tap a speech bubble to read it, or drag a box with ▢ Box.', 5000);
+      : 'These pages are pictures: tap a speech bubble to read it.', 5000);
   } else toast.hidden = true;
 }
 async function openLastBook() {
@@ -204,7 +204,6 @@ let pageSaveT = null;
 reader.setPageListener(b => { clearTimeout(pageSaveT); pageSaveT = setTimeout(() => books.put(b), 800); });
 $('modeBtn').onclick = () => { hidePopup(); reader.toggleMode(); };
 $('zoomIn').onclick = () => reader.zoom(1);
-$('boxBtn').onclick = () => { hidePopup(); reader.toggleBoxMode(); };
 $('zoomOut').onclick = () => reader.zoom(-1);
 
 // ---------- tap popup ----------
