@@ -240,7 +240,8 @@ async function extract(i) {
     d.picture = !hasText(d);   // a picture page: its text comes from reading the picture
     if (d.picture) {
       for (const line of book.pageText?.[i]?.lines || []) addChars(d, line);
-      for (const o of book.ocr?.[i] || []) for (const l of o.lines || (o.chars ? [o.chars] : [])) addChars(d, l);
+      // (a bubble read over text the page read already holds is a second copy: skip it)
+      for (const o of book.ocr?.[i] || []) for (const l of o.lines || (o.chars ? [o.chars] : [])) if (!covered(d, l)) addChars(d, l);
     }
     pageData[i] = d;
   }
@@ -252,6 +253,12 @@ function addChars(d, chars) {
   chars.forEach((c, k) => d.boxes.push({ ch: c.ch, x: c.x, y: c.y, w: c.w, h: c.h, at: at + k }));
   d.str += chars.map(c => c.ch).join('') + '\n';
   return at;
+}
+// most of these characters sit on text the page already has
+function covered(d, chars) {
+  const on = c => { const cx = c.x + c.w / 2, cy = c.y + c.h / 2;
+    return d.boxes.some(b => b.at >= 0 && cx >= b.x - b.w * 0.3 && cx <= b.x + b.w * 1.3 && cy >= b.y - b.h * 0.3 && cy <= b.y + b.h * 1.3); };
+  return chars.filter(on).length * 2 >= chars.length;
 }
 const JA = /[぀-ヿ一-鿿々ー]/;
 const jaShare = chars => chars.filter(c => JA.test(c.ch)).length / chars.length;
@@ -364,12 +371,13 @@ async function readPage(i) {
   const b = book, d = pageData[i];
   const scale = Math.min(3, Math.max(0.6, 1400 / d.w));
   const cv = await src.crop(i, { x: 0, y: 0, w: d.w, h: d.h }, scale);
-  const lines = (await ocr.readLayout(cv, { page: true }))
+  let lines = (await ocr.readLayout(cv, { page: true }))
     // drop shapes in the drawings read as letters: unsure, not mostly Japanese, or under 3 characters
     .filter(l => l.conf >= 70 && jaShare(l.chars) >= 0.6 && l.chars.filter(c => JA.test(c.ch)).length >= 3
       && l.chars.filter(c => c.ch === 'ー').length * 3 < l.chars.length)
     .map(l => l.chars.map(c => ({ ch: c.ch, x: c.x / scale, y: c.y / scale, w: c.w / scale, h: c.h / scale })));
   if (b !== book) return;
+  lines = lines.filter(l => !covered(d, l));   // a bubble already read there
   (book.pageText ||= {})[i] = { lines };
   for (const line of lines) addChars(d, line);
   if (lines.length) { addToBook(lines.map(l => l.map(c => c.ch).join('')).join('\n')); drawMarks(i); textLayer(i); }
@@ -493,6 +501,8 @@ async function tapPage(i, el, e) {
       if (a !== undefined && z !== undefined) selectChars(i, a, z);
       return;
     }
+    // on text the page already has: nothing to read (press and hold to select it)
+    if (d.boxes.some(b => b.at >= 0 && x >= b.x - near && x <= b.x + b.w + near && y >= b.y - near && y <= b.y + b.h + near)) return;
     // otherwise read the speech bubble under the finger
     const cv = el.querySelector('canvas');
     const k = cv.width / d.w;   // canvas pixels per page unit
@@ -518,10 +528,13 @@ async function readRegion(i, rect, guessed) {
     const scale = Math.min(6, Math.max(1, 1500 / Math.max(rect.w, rect.h)));
     const crop = await src.crop(i, rect, scale);
     const { vertical, rtl } = direction(rect);
-    const lines = (await ocr.readLayout(crop, { vertical }))
+    const found = (await ocr.readLayout(crop, { vertical }))
       // no bubble outline under the finger: the read is often the drawing, so keep only sure lines
       .filter(l => jaShare(l.chars) >= 0.5 && (!guessed || (l.conf >= 75 && l.chars.filter(c => JA.test(c.ch) && c.ch !== 'ー').length >= 3)))
       .map(l => l.chars.map(c => ({ ch: c.ch, x: rect.x + c.x / scale, y: rect.y + c.y / scale, w: c.w / scale, h: c.h / scale })));
+    // text the page already holds is not added twice
+    const lines = found.filter(l => !covered(d, l));
+    if (found.length && !lines.length) { note('That text is already on the page: press and hold it to select.', 3000); return; }
     // reading order of the lines (columns), and of the characters in a right-to-left horizontal line
     const mid = l => l.reduce((t, c) => t + c.x + c.w / 2, 0) / l.length;
     if (vertical) lines.sort((a, b) => rtl ? mid(b) - mid(a) : mid(a) - mid(b));
