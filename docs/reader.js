@@ -251,8 +251,12 @@ async function layoutPages() {
     const el = document.createElement('div');
     el.className = 'page'; el.dataset.i = i;
     el.style.width = W + 'px'; el.style.height = Math.round(W * ratio) + 'px';
-    el.innerHTML = '<canvas></canvas><div class="marks"></div><div class="band" hidden></div>';
-    el.addEventListener('click', e => { if (!boxMode && !el._dragged) tapPage(i, el, e); el._dragged = false; });
+    el.innerHTML = '<canvas></canvas><div class="marks"></div><div class="tl"></div><div class="band" hidden></div>';
+    el.addEventListener('click', e => {
+      // a finished text selection is not a tap
+      if (!getSelection().isCollapsed) { el._dragged = false; return; }
+      if (!boxMode && !el._dragged) tapPage(i, el, e); el._dragged = false;
+    });
     attachBoxDrag(i, el);
     pagesEl.appendChild(el); pageEls.push(el);
   }
@@ -282,6 +286,19 @@ async function renderPage(i) {
   el.dataset.scale = scale;
   await extract(i);
   drawMarks(i);
+  textLayer(i);
+}
+
+// Invisible copy of the page text over the picture, so a long-press selects text like on a web page.
+// Characters are in reading order, so a drag highlights the words in between.
+function textLayer(i) {
+  const el = pageEls[i], d = pageData[i];
+  if (!el || !d || !el.dataset.scale) return;
+  const s = +el.dataset.scale, tl = el.querySelector('.tl');
+  const chars = d.boxes.filter(b => b.at >= 0).sort((a, b) => a.at - b.at);
+  let html = '';
+  for (const b of chars) html += `<span style="left:${b.x * s}px;top:${b.y * s}px;width:${b.w * s}px;height:${b.h * s}px;font-size:${Math.min(b.w, b.h) * s}px">${esc(b.ch)}</span>`;
+  tl.innerHTML = html;
 }
 
 function unrenderPage(i) {
@@ -289,6 +306,8 @@ function unrenderPage(i) {
   rendered.delete(i);
   const cv = pageEls[i]?.querySelector('canvas');
   if (cv) { cv.width = 0; cv.height = 0; }
+  const tl = pageEls[i]?.querySelector('.tl');
+  if (tl) tl.innerHTML = '';
   src?.release?.(i);
 }
 

@@ -296,6 +296,7 @@ async function render() {
   panel.querySelectorAll('[data-tr]').forEach(b => b.classList.toggle('on', b.dataset.tr === tab));
   const my = ++job, text = curText;
   if (tab === 'whole') {
+    jpEl.textContent = text;
     body.innerHTML = cache[text] ? `<div class="tr-en">${esc(cache[text])}</div>` : '<div class="tr-wait">Translating…</div>';
     if (cache[text]) return;
     try {
@@ -310,23 +311,41 @@ async function render() {
   await ready();
   if (my !== job) return;
   const parts = segment(text);
-  body.innerHTML = parts.map(p => {
-    if (p.plain) return '';
-    if (p.unknown) return `<div class="tr-w unk"><div class="w">${esc(p.text)}</div><div class="g">not in the dictionary</div></div>`;
+  if (!parts.some(p => !p.plain)) { body.innerHTML = '<div class="tr-wait">No Japanese words found.</div>'; return; }
+  // the sentence again, cut into words, each with a short meaning underneath, in reading order
+  body.innerHTML = `<div class="tr-flow">${parts.map((p, k) => p.plain
+    ? `<span class="tr-p">${esc(p.text)}</span>`
+    : `<button class="tr-c${p.grammar ? ' gr' : ''}${p.unknown ? ' unk' : ''}" data-k="${k}">
+        <span class="j">${esc(p.text)}</span><span class="m">${esc(p.unknown ? '?' : short(p.gloss))}</span>
+        ${p.why.length ? `<span class="t">${esc(p.why.join(' + '))}</span>` : ''}</button>`).join('')}</div>
+    <div class="tr-detail"><div class="tr-wait">Tap a word for its full meaning.</div></div>`;
+  // the line at the top marks the same word
+  jpEl.innerHTML = parts.map((p, k) => p.plain ? esc(p.text) : `<span data-k="${k}">${esc(p.text)}</span>`).join('');
+  const detail = body.querySelector('.tr-detail');
+  const pickWord = k => {
+    panel.querySelectorAll('[data-k]').forEach(el => el.classList.toggle('on', el.dataset.k === String(k)));
+    const p = parts[k];
+    if (p.unknown) { detail.innerHTML = `<div class="tr-w unk"><div class="w">${esc(p.text)}</div><div class="g">not in the dictionary</div></div>`; return; }
     const showBase = p.base && p.base !== p.text;
     const read = p.reading && p.reading !== p.base && p.reading !== p.text ? `<span class="r">${esc(p.reading)}</span>` : '';
-    return `<div class="tr-w${p.grammar ? ' gr' : ''}">
+    detail.innerHTML = `<div class="tr-w${p.grammar ? ' gr' : ''}">
       <div class="w">${esc(p.text)}${showBase ? '' : read}</div>
       <div class="g">${showBase ? `<span class="b">${esc(p.base)}</span>${read} ` : ''}${p.why.length ? `<span class="why">${esc(p.why.join(' + '))}</span>` : ''}
-        <div>${esc(p.gloss.split('; ').slice(0, 2).join('; '))}</div>${p.alts?.length ? `<div class="alt">or: ${esc(p.alts.join(' · '))}</div>` : ''}</div></div>`;
-  }).join('') || '<div class="tr-wait">No Japanese words found.</div>';
+        <div>${esc(p.gloss.split('; ').slice(0, 3).join('; '))}</div>${p.alts?.length ? `<div class="alt">or: ${esc(p.alts.join(' · '))}</div>` : ''}</div></div>`;
+  };
+  panel.querySelectorAll('.tr-body [data-k], .tr-jp [data-k]').forEach(el => (el.onclick = () => pickWord(+el.dataset.k)));
+}
+// a few words of meaning to fit under a word: "to return, to come home; …" → "to return"
+function short(g) {
+  let s = g.split(';')[0].split(',')[0].replace(/\s*\([^)]*\)\s*/g, ' ').trim() || g.split(';')[0];
+  return s.length > 18 ? s.slice(0, 17) + '…' : s;
 }
 
 // ---------- "Translate" button for selected text ----------
 const selBtn = document.createElement('button');
 selBtn.id = 'trSelBtn'; selBtn.className = 'pill'; selBtn.hidden = true; selBtn.textContent = '⇄ Translate selection';
 document.body.appendChild(selBtn);
-const ZONES = '#textView, #ocrPanel .ocr-text, #trPanel .tr-jp';
+const ZONES = '#textView, #pages .tl, #ocrPanel .ocr-text, #trPanel .tr-jp';
 function selectedText() {
   const sel = getSelection();
   if (!sel || sel.isCollapsed || !sel.rangeCount) return '';
