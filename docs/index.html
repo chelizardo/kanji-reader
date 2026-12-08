@@ -119,6 +119,13 @@
     </div>
   </section>
 
+  <!-- SRS study: one book's kanji, scheduled by FSRS -->
+  <section id="v-srs" class="view">
+    <p class="hint" id="srsInfo">Pick a book to learn its kanji by drawing. Due cards come back just before you would forget them.</p>
+    <div class="sortbar">New kanji a day (each book): <span id="srsPerDay"></span></div>
+    <div id="srsBooks"></div>
+  </section>
+
   <!-- Practice -->
   <section id="v-practice" class="view">
     <div id="pProgress" class="p-progress"></div>
@@ -138,6 +145,15 @@
       <button id="pReveal" class="btn">Show me</button>
       <button id="pRestart" class="btn">Restart</button>
     </div>
+    <div id="pGrade" hidden>
+      <div class="g-note" id="pGradeNote"></div>
+      <div class="row">
+        <button class="btn g-btn" data-g="1">Again<small></small></button>
+        <button class="btn g-btn" data-g="2">Hard<small></small></button>
+        <button class="btn g-btn" data-g="3">Good<small></small></button>
+        <button class="btn g-btn" data-g="4">Easy<small></small></button>
+      </div>
+    </div>
     <div class="row" id="pDone" hidden>
       <button id="pAgain" class="btn">Draw again</button>
       <button id="pNext" class="btn primary">Next ›</button>
@@ -150,6 +166,7 @@
   <button data-view="reader"><span>📖</span>Read</button>
   <button data-view="kanji"><span>漢</span>Kanji</button>
   <button data-view="study"><span>✎</span>Study</button>
+  <button data-view="srs"><span>↻</span>SRS</button>
 </nav>
 
 <!-- Tap popup -->

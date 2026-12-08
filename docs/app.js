@@ -4,15 +4,16 @@ import * as reader from './reader.js';
 import * as tr from './translate.js';
 import * as practice from './practice.js';
 import { tadokuLevel } from './tadoku.js';
+import * as fsrs from './fsrs.js';
 
-export const BUILD = 22;
+export const BUILD = 23;
 const INDEX_V = 2;
 const $ = id => document.getElementById(id);
 $('buildNo').textContent = $('buildNoLib').textContent = BUILD;
 
 // ---------- navigation ----------
-const TITLES = { library: 'Kanji Reader', reader: 'Reading', kanji: 'Kanji', detail: 'Kanji', study: 'Study', practice: 'Practice' };
-const NAV = { library: 1, reader: 1, kanji: 1, study: 1 };
+const TITLES = { library: 'Kanji Reader', reader: 'Reading', kanji: 'Kanji', detail: 'Kanji', study: 'Study', srs: 'SRS Study', practice: 'Practice' };
+const NAV = { library: 1, reader: 1, kanji: 1, study: 1, srs: 1 };
 let stack = ['library'];
 function show(v, push = true) {
   if (push && stack[stack.length - 1] !== v) stack.push(v);
@@ -26,6 +27,8 @@ function show(v, push = true) {
   if (v === 'library') renderLibrary();
   if (v === 'kanji') renderKanji();
   if (v === 'study') renderStudy();
+  if (v === 'srs') renderSrs();
+  if (v !== 'practice') $('pGrade').hidden = true;
   if (v === 'reader' && !reader.current() && !opening) openLastBook();
 }
 $('backBtn').onclick = () => { stack.pop(); show(stack[stack.length - 1] || 'library', false); };
@@ -431,17 +434,19 @@ function nextCard(first) {
   runCard();
 }
 function runCard() {
-  const it = session.items[session.pos], ch = it.ch, i = info(ch), mode = session.mode, story = session.kind === 'story';
-  $('pProgress').textContent = story ? `${session.name} · sentence ${session.pos + 1} of ${session.items.length}` : `${session.pos + 1} of ${session.items.length}`;
+  const it = session.items[session.pos], ch = it.ch, i = info(ch), mode = session.mode, story = session.kind === 'story', srs = session.kind === 'srs';
+  $('pGrade').hidden = true;
+  $('pProgress').textContent = srs ? srsProgress() : story ? `${session.name} · sentence ${session.pos + 1} of ${session.items.length}` : `${session.pos + 1} of ${session.items.length}`;
   $('pMeaning').textContent = i.meanings.slice(0, 3).join(', ');
   $('pReading').textContent = readingLine(i);
   const e = s => s.replace(/[&<>]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]));
-  $('pCtx').innerHTML = (story && it.prev ? `<div class="prev">${e(it.prev)}</div>` : '') + ctxHtml(it.ctx, ch, mode === 'recall' || story);
+  $('pCtx').innerHTML = (story && it.prev ? `<div class="prev">${e(it.prev)}</div>` : '') + ctxHtml(it.ctx, ch, mode === 'recall' || story || srs);
   $('pCtx').classList.toggle('story', story);
   $('pMode').textContent = mode === 'trace' ? `Trace  ${ch}` : 'From memory';
   // in a story, a new kanji is traced once and the story moves on; elsewhere, trace is followed by a from-memory pass
   $('pNext').textContent = story ? 'Next sentence ›' : mode === 'trace' ? 'Now from memory ›' : 'Next ›';
   practice.start(strokePaths(ch), mode, res => {
+    if (srs) { if (res.mode === 'recall') srsShowGrades(ch, res); return; }
     if (res.mode === 'recall' && S.flags[ch]) review(ch, res.mistakes, res.usedHelp);
   });
 }
@@ -451,8 +456,137 @@ $('pRestart').onclick = () => practice.restart();
 $('pAgain').onclick = () => runCard();
 $('pNext').onclick = () => {
   if (session.mode === 'trace' && session.kind !== 'story') { session.mode = 'recall'; runCard(); }
+  else if (session.kind === 'srs') srsNext();
   else nextCard();
 };
+
+// ---------- SRS study (FSRS) ----------
+// One card per kanji, shared by every book: learning 人 in one book counts in the others too.
+// A book's deck = its kanji that have stroke data, most-used first. New cards are traced, then drawn from memory;
+// only the from-memory drawing is graded. The drawing suggests a grade; any of the four can be tapped.
+S.fsrs ||= {};
+S.fsrsNew ||= { day: '', books: {} };
+S.srsPerDay ||= 10;
+const PER_DAY = [5, 10, 20, 30];
+const LEARN_AHEAD = 20 * 60e3;   // like Anki: with nothing else left, show learning cards due in the next 20 min
+function newToday(bookId) {
+  const k = fsrs.dayKey(Date.now());
+  if (S.fsrsNew.day !== k) { S.fsrsNew = { day: k, books: {} }; save(); }
+  return S.fsrsNew.books[bookId] || 0;
+}
+function deckOf(rec) { return drillItems(rec, 'all').map(x => x.ch).filter(ch => strokePaths(ch)); }
+function deckStats(chars, bookId, now = Date.now()) {
+  let due = 0, learned = 0, unseen = 0, next = Infinity;
+  for (const ch of chars) {
+    const c = S.fsrs[ch];
+    if (!c) { unseen++; continue; }
+    if (c.st === 2) learned++;
+    if (c.due <= now) due++; else next = Math.min(next, c.due);
+  }
+  return { due, learned, unseen, next, newLeft: Math.min(unseen, Math.max(0, S.srsPerDay - newToday(bookId))) };
+}
+function whenText(t) {
+  const m = Math.round((t - Date.now()) / 60e3);
+  if (m < 60) return `in ${Math.max(1, m)} min`;
+  if (m < 24 * 60) return `in ${Math.round(m / 60)} h`;
+  const d = Math.round((fsrs.dayStart(t) - fsrs.dayStart(Date.now())) / 864e5);
+  return d <= 1 ? 'tomorrow' : `in ${d} days`;
+}
+async function renderSrs() {
+  const pd = $('srsPerDay'); pd.innerHTML = '';
+  for (const n of PER_DAY) {
+    const b = document.createElement('button'); b.className = 'pill' + (S.srsPerDay === n ? ' on' : ''); b.textContent = n;
+    b.onclick = () => { S.srsPerDay = n; save(); renderSrs(); };
+    pd.appendChild(b);
+  }
+  await loadStrokes();
+  const natural = (a, b) => a.localeCompare(b, undefined, { numeric: true });
+  const all = (await books.all()).map(b => ({ b, lv: levelOf(b.name, b.path, b.level) }))
+    .sort((x, y) => x.lv.key - y.lv.key || natural(x.b.name, y.b.name));
+  const box = $('srsBooks'); box.innerHTML = '';
+  if (!all.length) { box.innerHTML = '<p class="hint">Add a book in the Library first.</p>'; return; }
+  for (const { b: rec, lv } of all) {
+    const el = document.createElement('div'); el.className = 'book-card';
+    el.innerHTML = '<div class="name"></div>';
+    el.querySelector('.name').textContent = rec.name;
+    if (rec.text == null) {
+      el.insertAdjacentHTML('beforeend', `<div class="sub">${lv.label} · open this book once in the reader to study it.</div>`);
+      box.appendChild(el); continue;
+    }
+    const deck = deckOf(rec), st = deckStats(deck, rec.id), todo = st.due + st.newLeft;
+    if (!deck.length) {
+      el.insertAdjacentHTML('beforeend', `<div class="sub">${lv.label} · no kanji found in this book yet.</div>`);
+      box.appendChild(el); continue;
+    }
+    el.insertAdjacentHTML('beforeend', `<div class="sub">${lv.label} · ${deck.length} kanji</div>
+      <div class="srs-counts"><span class="c-due"><b>${st.due}</b> due</span><span class="c-new"><b>${st.newLeft}</b> new</span>
+      <span class="c-learned">${st.learned} learned · ${st.unseen} not started</span></div>
+      <div class="row"><button class="btn primary b-go">${todo ? `Study (${todo})` : 'Nothing to study now'}</button></div>
+      ${!todo && st.next < Infinity ? `<div class="sub">Next card due ${whenText(st.next)}.</div>` : ''}
+      ${!todo && st.next === Infinity && st.unseen ? '<div class="sub">New kanji for today are done — more tomorrow.</div>' : ''}`);
+    el.querySelector('.b-go').disabled = !todo;
+    el.querySelector('.b-go').onclick = () => startSrs(rec);
+    box.appendChild(el);
+  }
+}
+async function startSrs(rec) {
+  await loadStrokes();
+  const deck = deckOf(rec), now = Date.now();
+  // a sentence from the book for each kanji (its first appearance), shown with the kanji blanked
+  const ctx = {};
+  for (const s of sentences(rec.text || '')) for (const c of new Set(s)) if (!ctx[c]) ctx[c] = around(s, c, 35);
+  const reviews = deck.filter(ch => S.fsrs[ch] && S.fsrs[ch].due <= now).sort((a, b) => S.fsrs[a].due - S.fsrs[b].due);
+  const news = deck.filter(ch => !S.fsrs[ch]);
+  session = { kind: 'srs', rec, name: rec.name, deck, ctx, reviews, news, done: 0, items: [], pos: 0 };
+  show('practice');
+  srsNext();
+}
+function srsPick() {
+  const now = Date.now(), ss = session;
+  const learning = ss.deck.filter(ch => { const c = S.fsrs[ch]; return c && (c.st === 1 || c.st === 3); })
+    .sort((a, b) => S.fsrs[a].due - S.fsrs[b].due);
+  if (learning.length && S.fsrs[learning[0]].due <= now) return learning[0];
+  while (ss.reviews.length) { const ch = ss.reviews.shift(); if (S.fsrs[ch]?.due <= now) return ch; }
+  if (ss.news.length && newToday(ss.rec.id) < S.srsPerDay) return ss.news.shift();
+  if (learning.length && S.fsrs[learning[0]].due <= now + LEARN_AHEAD) return learning[0];
+  return null;
+}
+function srsNext() {
+  const ch = srsPick();
+  if (!ch) {
+    const st = deckStats(session.deck, session.rec.id);
+    return endSession(`Done — ${session.done} card${session.done === 1 ? '' : 's'} reviewed.` + (st.next < Infinity ? ` Next due ${whenText(st.next)}.` : ''));
+  }
+  const c = S.fsrs[ch];
+  session.items = [{ ch, ctx: session.ctx[ch] || '' }]; session.pos = 0;
+  session.mode = !S.noTrace && (!c || c.g === 1) ? 'trace' : 'recall';
+  runCard();
+}
+function srsProgress() {
+  const st = deckStats(session.deck, session.rec.id);
+  const learning = session.deck.filter(ch => { const c = S.fsrs[ch]; return c && (c.st === 1 || c.st === 3); }).length;
+  return `${session.name} · ${st.due} due · ${st.newLeft} new · ${learning} learning`;
+}
+function srsShowGrades(ch, res) {
+  const c = S.fsrs[ch] || fsrs.newCard(), p = fsrs.preview(c), sug = fsrs.gradeFromDrawing(res);
+  $('pDone').hidden = true; $('pGrade').hidden = false;
+  const why = res.revealed ? 'You used Show me' : res.mistakes >= 3 ? `${res.mistakes} strokes needed another try`
+    : res.hinted ? 'You used a hint' : res.mistakes ? `${res.mistakes} stroke${res.mistakes > 1 ? 's' : ''} needed another try` : 'Clean drawing';
+  $('pGradeNote').textContent = `${why} — suggested: ${['', 'Again', 'Hard', 'Good', 'Easy'][sug]}`;
+  document.querySelectorAll('#pGrade .g-btn').forEach(b => {
+    const g = +b.dataset.g;
+    b.classList.toggle('primary', g === sug);
+    b.querySelector('small').textContent = fsrs.ivlText(p[g].ivl);
+    b.onclick = () => {
+      const wasNew = !S.fsrs[ch];
+      S.fsrs[ch] = fsrs.grade(c, g);
+      if (wasNew) { newToday(session.rec.id); S.fsrsNew.books[session.rec.id] = (S.fsrsNew.books[session.rec.id] || 0) + 1; }
+      session.done++; save();
+      $('pGrade').hidden = true;
+      srsNext();
+    };
+  });
+}
 
 // ---------- Anki export ----------
 $('exportAnki').onclick = e => {

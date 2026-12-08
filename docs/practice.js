@@ -78,7 +78,7 @@ function showStroke(k, ms = 900) {
 }
 
 export function start(paths, mode, onDone) {
-  cur = { paths, pts: paths.map(d => samplePath(d)), next: 0, misses: paths.map(() => 0), usedHelp: false, mode, onDone };
+  cur = { paths, pts: paths.map(d => samplePath(d)), next: 0, misses: paths.map(() => 0), usedHelp: false, hinted: false, revealed: false, mode, onDone };
   sizeCanvas(); drawGuide();
   setMsg(mode === 'trace' ? 'Trace it. Start at the dot.' : 'Draw it from memory.');
   $('pButtons').hidden = false; $('pDone').hidden = true;
@@ -86,11 +86,11 @@ export function start(paths, mode, onDone) {
 export function restart() { if (cur) start(cur.paths, cur.mode, cur.onDone); }
 export function hint() {
   if (!cur || cur.next >= cur.paths.length) return;
-  cur.usedHelp = true; showStroke(cur.next, 1200);
+  cur.usedHelp = cur.hinted = true; showStroke(cur.next, 1200);
 }
 export function reveal() {
   if (!cur || cur.next >= cur.paths.length) return;
-  cur.usedHelp = true;
+  cur.usedHelp = cur.revealed = true;
   const k = cur.next;
   const p = el('path', { d: cur.paths[k], class: 'done' });
   const L = cur.pts[k].len;
@@ -112,7 +112,7 @@ function finish() {
   const perfect = mistakes === 0 && !cur.usedHelp;
   setMsg(perfect ? 'Perfect! ✓' : cur.usedHelp ? 'Done (with help)' : `Done — ${mistakes} stroke${mistakes > 1 ? 's' : ''} needed another try`, perfect ? 'good' : '');
   $('pButtons').hidden = true; $('pDone').hidden = false;
-  cur.onDone?.({ mistakes, usedHelp: cur.usedHelp, mode: cur.mode });
+  cur.onDone?.({ mistakes, usedHelp: cur.usedHelp, hinted: cur.hinted, revealed: cur.revealed, mode: cur.mode });
 }
 
 // ---------- input ----------
