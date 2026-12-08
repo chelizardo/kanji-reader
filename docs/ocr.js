@@ -15,17 +15,45 @@ function loadLib() {
   });
   return libP;
 }
-function worker(lang) {
-  if (!workers[lang]) workers[lang] = loadLib().then(async T => {
+function worker(lang, psm) {
+  // 5 = one block of vertical text, 6 = one block of horizontal text, 11 = scattered text anywhere on a whole page
+  psm ||= lang === 'jpn_vert' ? '5' : '6';
+  const key = lang + '/' + psm;
+  if (!workers[key]) workers[key] = loadLib().then(async T => {
     const w = await T.createWorker(lang, 1, {
       workerPath: base + 'worker.min.js', corePath: base, langPath: base + 'lang', gzip: false,
       cachePath: 'kr-ocr-1',   // bump if the language files change, so phones don't keep an old copy
     });
-    // 5 = one block of vertical text, 6 = one block of horizontal text
-    await w.setParameters({ tessedit_pageseg_mode: lang === 'jpn_vert' ? '5' : '6' });
+    await w.setParameters({ tessedit_pageseg_mode: psm });
     return w;
   });
-  return workers[lang];
+  return workers[key];
+}
+
+// Read text and where each character is: lines of { conf, chars: [{ ch, x, y, w, h }] } in canvas pixels.
+// page = a whole page (find the text among the pictures); otherwise one speech bubble / region.
+export async function readLayout(canvas, { vertical = false, page = false } = {}) {
+  if (!page) clearEdges(canvas);
+  // whole pages read best as they are; a bubble reads best padded, grey and with more contrast
+  const pad = page ? 0 : 24, cv = page ? canvas : document.createElement('canvas');
+  if (!page) {
+    cv.width = canvas.width + pad * 2; cv.height = canvas.height + pad * 2;
+    const g = cv.getContext('2d');
+    g.fillStyle = '#fff'; g.fillRect(0, 0, cv.width, cv.height);
+    g.filter = 'grayscale(1) contrast(1.4)';
+    g.drawImage(canvas, pad, pad);
+  }
+  const w = await (page ? worker('jpn', '11') : worker(vertical ? 'jpn_vert' : 'jpn'));
+  const { data } = await w.recognize(cv, {}, { blocks: true });
+  return (data.blocks || []).flatMap(b => b.paragraphs.flatMap(p => p.lines)).map(l => {
+    const syms = l.words.flatMap(wd => wd.symbols).filter(s => s.text.trim() && !/[|_~^`¦\\\[\]{}<>]/.test(s.text));
+    const { x0, y0, x1, y1 } = l.bbox, n = syms.length;
+    // vertical text: the reader's character positions are unusable but its columns are good: space the characters down the column
+    const chars = vertical
+      ? syms.map((s, k) => ({ ch: s.text, x: x0 - pad, y: y0 - pad + k * (y1 - y0) / n, w: x1 - x0, h: (y1 - y0) / n }))
+      : syms.map(s => ({ ch: s.text, x: s.bbox.x0 - pad, y: s.bbox.y0 - pad, w: s.bbox.x1 - s.bbox.x0, h: s.bbox.y1 - s.bbox.y0 }));
+    return { conf: l.confidence, chars };
+  }).filter(l => l.chars.length);
 }
 
 // Clean up: Japanese has no spaces; drop stray symbols the recognizer invents.

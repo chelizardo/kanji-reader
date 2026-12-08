@@ -5,7 +5,7 @@ import * as tr from './translate.js';
 import * as practice from './practice.js';
 import { tadokuLevel } from './tadoku.js';
 
-export const BUILD = 18;
+export const BUILD = 19;
 const $ = id => document.getElementById(id);
 $('buildNo').textContent = $('buildNoLib').textContent = BUILD;
 
@@ -192,7 +192,7 @@ async function openBook(rec) {
     books.put(rec);
     const n = Object.keys(rec.counts).length;
     say(rec.textPages ? `${n} different kanji in this book. Tap any of them.`
-      : 'These pages are pictures: tap a speech bubble to read it.', 5000);
+      : 'These pages are pictures: the app reads their text as you go. Tap a speech bubble it missed.', 5000);
   } else toast.hidden = true;
 }
 async function openLastBook() {

@@ -160,7 +160,7 @@ export function close() {
   observer?.disconnect(); observer = null;
   rendered.clear(); pageEls = []; pageData = [];
   pagesEl.innerHTML = ''; textEl.innerHTML = ''; tapMark = null;
-  ocr.hidePanel(); tr.hide();
+  ocr.hidePanel(); tr.hide(); readQueue.length = 0; getSelection().removeAllRanges();
   src?.destroy(); src = null; book = null;
 }
 
@@ -205,9 +205,26 @@ async function extractPdf(doc, i) {
   return { boxes, str, lines, w: vp.width, h: vp.height };
 }
 async function extract(i) {
-  if (!pageData[i]) pageData[i] = await src.text(i);
+  if (!pageData[i]) {
+    const d = await src.text(i);
+    d.picture = !hasText(d);   // a picture page: its text comes from reading the picture
+    if (d.picture) {
+      for (const line of book.pageText?.[i]?.lines || []) addChars(d, line);
+      for (const o of book.ocr?.[i] || []) for (const l of o.lines || (o.chars ? [o.chars] : [])) addChars(d, l);
+    }
+    pageData[i] = d;
+  }
   return pageData[i];
 }
+// add read characters (page units) to a page's text; returns where they start
+function addChars(d, chars) {
+  const at = d.str.length;
+  chars.forEach((c, k) => d.boxes.push({ ch: c.ch, x: c.x, y: c.y, w: c.w, h: c.h, at: at + k }));
+  d.str += chars.map(c => c.ch).join('') + '\n';
+  return at;
+}
+const JA = /[぀-ヿ一-鿿々ー]/;
+const jaShare = chars => chars.filter(c => JA.test(c.ch)).length / chars.length;
 const hasText = d => d.boxes.some(b => isKanji(b.ch) || /[぀-ヿ]/.test(b.ch));
 
 // Count every kanji in the book (runs once per book, result saved on the record)
@@ -223,6 +240,11 @@ export async function index(progress) {
     progress?.(i + 1, src.n);
   }
   // text already read from pictures (kept across re-indexing)
+  for (const pt of Object.values(book.pageText || {})) for (const line of pt.lines) {
+    const t = line.map(c => c.ch).join('');
+    for (const ch of t) if (isKanji(ch)) counts[ch] = (counts[ch] || 0) + 1;
+    text += t + '\n';
+  }
   for (const list of Object.values(book.ocr || {})) for (const o of list) {
     for (const ch of o.text) if (isKanji(ch)) counts[ch] = (counts[ch] || 0) + 1;
     text += o.text + '\n';
@@ -285,6 +307,58 @@ async function renderPage(i) {
   await extract(i);
   drawMarks(i);
   textLayer(i);
+  if (pageData[i].picture) queueRead(i);
+}
+
+// ---------- reading whole picture pages, one at a time, in the background ----------
+const readQueue = [];
+let pageReading = false;
+function queueRead(i) {
+  if (book.pageText?.[i] || readQueue.includes(i)) return;
+  readQueue.push(i); pumpReads();
+}
+async function pumpReads() {
+  if (pageReading) return;
+  // the page nearest the one being read first
+  const here = currentPage() - 1;
+  readQueue.sort((a, b) => Math.abs(a - here) - Math.abs(b - here));
+  const i = readQueue.shift();
+  if (i === undefined) return;
+  if (!rendered.has(i) || book.pageText?.[i]) return pumpReads();
+  pageReading = true;
+  try { await readPage(i); } catch (e) { console.warn('page read failed', i, e); }
+  pageReading = false;
+  pumpReads();
+}
+async function readPage(i) {
+  const b = book, d = pageData[i];
+  const scale = Math.min(3, Math.max(0.6, 1400 / d.w));
+  const cv = await src.crop(i, { x: 0, y: 0, w: d.w, h: d.h }, scale);
+  const lines = (await ocr.readLayout(cv, { page: true }))
+    // drop shapes in the drawings read as letters: unsure, not mostly Japanese, or under 3 characters
+    .filter(l => l.conf >= 70 && jaShare(l.chars) >= 0.6 && l.chars.filter(c => JA.test(c.ch)).length >= 3
+      && l.chars.filter(c => c.ch === 'ー').length * 3 < l.chars.length)
+    .map(l => l.chars.map(c => ({ ch: c.ch, x: c.x / scale, y: c.y / scale, w: c.w / scale, h: c.h / scale })));
+  if (b !== book) return;
+  (book.pageText ||= {})[i] = { lines };
+  for (const line of lines) addChars(d, line);
+  if (lines.length) { addToBook(lines.map(l => l.map(c => c.ch).join('')).join('\n')); drawMarks(i); textLayer(i); }
+  else onBookChange?.(book);
+}
+
+// short message at the bottom of the reader
+const noteEl = $('indexing');
+function note(msg, ms) { noteEl.textContent = msg; noteEl.hidden = !msg; clearTimeout(noteEl._t); if (ms) noteEl._t = setTimeout(() => (noteEl.hidden = true), ms); }
+
+// highlight characters at..at2 of a page, as if the reader had dragged across them
+function selectChars(i, a, b) {
+  const spans = [...pageEls[i].querySelectorAll('.tl span')];
+  const inSpan = at => spans.find(s => at >= +s.dataset.a && at < +s.dataset.a + +s.dataset.n);
+  const s1 = inSpan(a), s2 = inSpan(b);
+  if (!s1 || !s2) return;
+  const r = document.createRange();
+  r.setStart(s1.firstChild, a - +s1.dataset.a); r.setEnd(s2.firstChild, b - +s2.dataset.a + 1);
+  getSelection().removeAllRanges(); getSelection().addRange(r);
 }
 
 // Invisible copy of the page text over the picture, so a long-press selects text like in a PDF viewer.
@@ -300,7 +374,11 @@ function textLayer(i) {
   for (const b of chars) {
     const r = runs[runs.length - 1], last = r && r.chars[r.chars.length - 1];
     let join = false;
-    const sz = x => Math.min(x.w, x.h);
+    if (d.picture) {   // text read from the picture: the reader already grouped it into lines (a line break skips one place)
+      if (r && b.at === last.at + 1) r.chars.push(b); else runs.push({ chars: [b], v: false });
+      continue;
+    }
+    const sz = x => Math.max(x.w, x.h);   // (max: a read ー is wide but flat)
     if (r && b.at === last.at + 1 && sz(b) > sz(last) * 0.75 && sz(b) < sz(last) / 0.75) {   // a size change (furigana, headings) starts a new piece
       const across = Math.abs(b.y - last.y) < last.h * 0.5 && b.x >= last.x - 1;      // same horizontal line
       const down = Math.abs(b.x - last.x) < last.w * 0.5 && b.y >= last.y - 1;        // same vertical column
@@ -314,13 +392,14 @@ function textLayer(i) {
     const c = r.chars, text = c.map(b => b.ch).join('');
     const x0 = Math.min(...c.map(b => b.x)), y0 = Math.min(...c.map(b => b.y));
     const x1 = Math.max(...c.map(b => b.x + b.w)), y1 = Math.max(...c.map(b => b.y + b.h));
+    if (d.picture && c.length > 1) r.v = y1 - y0 > (x1 - x0) * 1.5;   // a read column of vertical text
     const size = (r.v ? x1 - x0 : y1 - y0) * s, long = (r.v ? y1 - y0 : x1 - x0) * s;
     measureCtx.font = `${size}px sans-serif`;
     const natural = r.v ? size * [...text].length : measureCtx.measureText(text).width;
     const k = natural ? long / natural : 1;
     const style = `left:${x0 * s}px;top:${y0 * s}px;font-size:${size}px;` +
       (r.v ? `writing-mode:vertical-rl;transform:scaleY(${k})` : `transform:scaleX(${k})`);
-    html += `<span style="${style}">${esc(text)}</span>`;
+    html += `<span data-a="${c[0].at}" data-n="${c.length}" style="${style}">${esc(text)}</span>`;
   }
   tl.innerHTML = html;
 }
@@ -360,23 +439,6 @@ function pagePoint(i, el, e) {
 async function tapPage(i, el, e) {
   const d = await extract(i);
   const { x, y, s } = pagePoint(i, el, e);
-  // tapped a region that was already read? show it again
-  const prevRead = (book.ocr[i] || []).find(o => x >= o.x && x <= o.x + o.w && y >= o.y && y <= o.y + o.h);
-  if (prevRead) {
-    ocr.showResult(prevRead.text, onTap, () => {   // still allow a re-read in the other direction
-      book.ocr[i] = book.ocr[i].filter(o => o !== prevRead);
-      removeFromBook(prevRead.text);
-      readRegion(i, prevRead, !prevRead.vertical);
-    });
-    return;
-  }
-  // pages without text: read the speech bubble under the finger
-  if (!hasText(d)) {
-    const cv = el.querySelector('canvas');
-    const k = cv.width / (d.w);   // canvas pixels per page unit
-    const r = ocr.findBubble(cv, x * k, y * k);
-    return readRegion(i, { x: r.x / k, y: r.y / k, w: r.w / k, h: r.h / k });
-  }
   // nearest kanji box within a finger's reach (~5 mm)
   const reach = 14 / s;
   let best = null, bestD = Infinity;
@@ -388,7 +450,23 @@ async function tapPage(i, el, e) {
     if (dist < bestD) { bestD = dist; best = b; }
   }
   const prev = tapMark;
-  if (!best || bestD > reach) { tapMark = null; if (prev) drawMarks(prev.page); onTap(null); return; }
+  if (!best || bestD > reach) {
+    tapMark = null; if (prev) drawMarks(prev.page); onTap(null);
+    if (!d.picture) return;
+    // a bubble already read: highlight its text again
+    const prevRead = (book.ocr[i] || []).find(o => o.chars && x >= o.x && x <= o.x + o.w && y >= o.y && y <= o.y + o.h);
+    if (prevRead) {
+      const atOf = c => d.boxes.find(b => b.x === c.x && b.y === c.y && b.ch === c.ch)?.at;
+      const a = atOf(prevRead.chars[0]), z = atOf(prevRead.chars[prevRead.chars.length - 1]);
+      if (a !== undefined && z !== undefined) selectChars(i, a, z);
+      return;
+    }
+    // otherwise read the speech bubble under the finger
+    const cv = el.querySelector('canvas');
+    const k = cv.width / d.w;   // canvas pixels per page unit
+    const r = ocr.findBubble(cv, x * k, y * k);
+    return readRegion(i, { x: r.x / k, y: r.y / k, w: r.w / k, h: r.h / k });
+  }
   tapMark = { page: i, box: best };
   if (prev && prev.page !== i) drawMarks(prev.page);
   drawMarks(i);
@@ -402,24 +480,26 @@ async function readRegion(i, rect, forceVertical) {
   rect = clampRect(rect, d.w, d.h);
   if (rect.w < 4 || rect.h < 4) return;
   reading = { page: i, rect }; drawMarks(i);
-  ocr.showStatus('Reading the text…');
+  note('Reading the text…');
   try {
     // render the region sharply: aim for ~1500 px on the long side
     const scale = Math.min(6, Math.max(1, 1500 / Math.max(rect.w, rect.h)));
     const crop = await src.crop(i, rect, scale);
     const vertical = forceVertical ?? rect.h > rect.w * 1.15;
-    const text = await ocr.recognize(crop, vertical);
-    if (!text) { ocr.showStatus('No Japanese text found there. Try tapping closer to the middle of the bubble.', true); return; }
-    const entry = { ...rect, text, vertical };
-    (book.ocr[i] ||= []).push(entry);
+    const lines = (await ocr.readLayout(crop, { vertical }))
+      .filter(l => jaShare(l.chars) >= 0.5)
+      .map(l => l.chars.map(c => ({ ch: c.ch, x: rect.x + c.x / scale, y: rect.y + c.y / scale, w: c.w / scale, h: c.h / scale })));
+    const chars = lines.flat();
+    if (!chars.length) { note('No Japanese text found there. Try tapping closer to the middle of the bubble.', 3500); return; }
+    const text = chars.map(c => c.ch).join('');
+    (book.ocr[i] ||= []).push({ ...rect, text, vertical, chars, lines });
     addToBook(text);
-    ocr.showResult(text, onTap, () => { // "other direction" re-read
-      book.ocr[i] = book.ocr[i].filter(o => o !== entry);
-      removeFromBook(text);
-      readRegion(i, rect, !vertical);
-    });
+    const ats = lines.map(l => addChars(d, l)), at = ats[0], end = ats[ats.length - 1] + lines[lines.length - 1].length - 1;
+    note('');
+    drawMarks(i); textLayer(i);
+    selectChars(i, at, end);   // highlighted on the page, ready to translate
   } catch (err) {
-    ocr.showStatus('Could not read text: ' + err.message, true);
+    note('Could not read text: ' + err.message, 4000);
   } finally {
     reading = null; drawMarks(i);
   }
@@ -508,6 +588,7 @@ async function showText(progress) {
         if (/[。」』！？!?]$/.test(ln)) { html += `<p>${wrapKanji(para)}</p>`; para = ''; }
       }
       if (para) html += `<p>${wrapKanji(para)}</p>`;
+      for (const line of book.pageText?.[i]?.lines || []) html += `<p class="ocr">${wrapKanji(line.map(c => c.ch).join(''))}</p>`;
       for (const o of book.ocr[i] || []) html += `<p class="ocr">${wrapKanji(o.text)}</p>`;
     }
     textEl.innerHTML = html.replace(/(<div class="pg">Page \d+<\/div>)+$/, '') ||
