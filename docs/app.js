@@ -5,7 +5,7 @@ import * as tr from './translate.js';
 import * as practice from './practice.js';
 import { tadokuLevel } from './tadoku.js';
 
-export const BUILD = 21;
+export const BUILD = 22;
 const INDEX_V = 2;
 const $ = id => document.getElementById(id);
 $('buildNo').textContent = $('buildNoLib').textContent = BUILD;
@@ -384,11 +384,17 @@ async function renderStoryBooks() {
       box.appendChild(el); continue;
     }
     const drill = drillItems(rec, scope), story = storyItems(rec, scope);
+    const every = drillItems(rec, 'all').filter(x => strokePaths(x.ch));
     const key = rec.id + '|' + scope, pos = S.storyPos[key] || 0;
     el.insertAdjacentHTML('beforeend', `<div class="sub">${drill.length} kanji · ${story.length} sentences to fill in</div>
       <div class="row"><button class="btn b-drill">Drill kanji</button>
       <button class="btn primary b-story">${pos > 0 && pos < story.length ? `Continue story (${pos + 1}/${story.length})` : 'Fill in the story'}</button></div>
+      <div class="row"><button class="btn b-every">Drill all kanji (${every.length})</button></div>
       ${pos > 0 && pos < story.length ? '<button class="pill b-restart">Start story from the beginning</button>' : ''}`);
+    // with "All in the book" on, plain Drill kanji is the same list — show just the one button
+    if (scope === 'all') el.querySelector('.b-drill').style.display = 'none';
+    el.querySelector('.b-every').disabled = !every.length;
+    el.querySelector('.b-every').onclick = () => startSession(every, 'drill');
     el.querySelector('.b-drill').disabled = !drill.length;
     el.querySelector('.b-story').disabled = !story.length;
     el.querySelector('.b-drill').onclick = () => startSession(drill, 'drill');
