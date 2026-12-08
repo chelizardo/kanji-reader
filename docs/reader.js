@@ -287,15 +287,41 @@ async function renderPage(i) {
   textLayer(i);
 }
 
-// Invisible copy of the page text over the picture, so a long-press selects text like on a web page.
-// Characters are in reading order, so a drag highlights the words in between.
+// Invisible copy of the page text over the picture, so a long-press selects text like in a PDF viewer.
+// One piece of text per printed line (in reading order), stretched to cover the line, so the
+// highlight and the drag handles run smoothly along the line.
+const measureCtx = document.createElement('canvas').getContext('2d');
 function textLayer(i) {
   const el = pageEls[i], d = pageData[i];
   if (!el || !d || !el.dataset.scale) return;
   const s = +el.dataset.scale, tl = el.querySelector('.tl');
   const chars = d.boxes.filter(b => b.at >= 0).sort((a, b) => a.at - b.at);
+  const runs = [];
+  for (const b of chars) {
+    const r = runs[runs.length - 1], last = r && r.chars[r.chars.length - 1];
+    let join = false;
+    const sz = x => Math.min(x.w, x.h);
+    if (r && b.at === last.at + 1 && sz(b) > sz(last) * 0.75 && sz(b) < sz(last) / 0.75) {   // a size change (furigana, headings) starts a new piece
+      const across = Math.abs(b.y - last.y) < last.h * 0.5 && b.x >= last.x - 1;      // same horizontal line
+      const down = Math.abs(b.x - last.x) < last.w * 0.5 && b.y >= last.y - 1;        // same vertical column
+      if (r.chars.length === 1) { if (across) { r.v = false; join = true; } else if (down) { r.v = true; join = true; } }
+      else join = r.v ? down : across;
+    }
+    if (join) r.chars.push(b); else runs.push({ chars: [b], v: false });
+  }
   let html = '';
-  for (const b of chars) html += `<span style="left:${b.x * s}px;top:${b.y * s}px;width:${b.w * s}px;height:${b.h * s}px;font-size:${Math.min(b.w, b.h) * s}px">${esc(b.ch)}</span>`;
+  for (const r of runs) {
+    const c = r.chars, text = c.map(b => b.ch).join('');
+    const x0 = Math.min(...c.map(b => b.x)), y0 = Math.min(...c.map(b => b.y));
+    const x1 = Math.max(...c.map(b => b.x + b.w)), y1 = Math.max(...c.map(b => b.y + b.h));
+    const size = (r.v ? x1 - x0 : y1 - y0) * s, long = (r.v ? y1 - y0 : x1 - x0) * s;
+    measureCtx.font = `${size}px sans-serif`;
+    const natural = r.v ? size * [...text].length : measureCtx.measureText(text).width;
+    const k = natural ? long / natural : 1;
+    const style = `left:${x0 * s}px;top:${y0 * s}px;font-size:${size}px;` +
+      (r.v ? `writing-mode:vertical-rl;transform:scaleY(${k})` : `transform:scaleX(${k})`);
+    html += `<span style="${style}">${esc(text)}</span>`;
+  }
   tl.innerHTML = html;
 }
 

@@ -5,7 +5,7 @@ import * as tr from './translate.js';
 import * as practice from './practice.js';
 import { tadokuLevel } from './tadoku.js';
 
-export const BUILD = 17;
+export const BUILD = 18;
 const $ = id => document.getElementById(id);
 $('buildNo').textContent = $('buildNoLib').textContent = BUILD;
 

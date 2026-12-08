@@ -1,5 +1,5 @@
 // Offline cache. Bump VERSION with every build so phones pick up the new app.
-const VERSION = 'kr-build-17';
+const VERSION = 'kr-build-18';
 // Small files: cached before the app counts as installed (keeps first install fast).
 const SHELL = [
   './', 'index.html', 'style.css', 'app.js', 'store.js', 'kanji.js', 'reader.js', 'practice.js', 'ocr.js', 'tadoku.js', 'translate.js',

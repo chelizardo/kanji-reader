@@ -279,5 +279,5 @@ h2.sec { font-size: 13px; text-transform: uppercase; letter-spacing: .06em; colo
 .tr-detail { margin-top: 10px; border-top: 1px solid var(--line); padding-top: 4px; }
 /* selectable text over PDF pages (long-press to select) */
 .page .tl { position: absolute; inset: 0; line-height: 1; -webkit-user-select: text; user-select: text; }
-.page .tl span { position: absolute; color: transparent; white-space: pre; overflow: hidden; display: flex; align-items: center; justify-content: center; }
+.page .tl span { position: absolute; color: transparent; white-space: pre; line-height: 1; font-family: sans-serif; transform-origin: 0 0; cursor: text; }
 .page .tl span::selection { background: rgba(249,115,22,.45); color: transparent; }
